@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+test-results/
+*.local
+.env*
+.next/
+*.tsbuildinfo
+apps/studio/next-env.d.ts
+apps/studio/public/runtime/
+apps/studio/public/flash-clip-chrome.zip

@@ -1,0 +1,231 @@
+import { clamp, time, parse, type Range, type Edit, type Word } from '../shared/model'
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+export const fonts: Record<string, string> = {
+  Inter: '100 900',
+  Mono: '100 800',
+  Playfair: '400 900',
+  Condensed: '800',
+  Nastaliq: '400 700',
+  Bengali: '100 900',
+  Devanagari: '100 900',
+}
+import { motion, signature } from './motion'
+const families = [
+  ['Studio', 'Inter', 800, 0, 1],
+  ['Dispatch', 'Mono', 600, 1, 0.83],
+  ['Cinema', 'Playfair', 600, 0, 1.1],
+  ['Poster', 'Condensed', 800, 0, 1.38],
+  ['Paper', 'Inter', 750, 2, 0.94],
+  ['Signal', 'Condensed', 800, 1, 1.3],
+  ['Outline', 'Inter', 900, 3, 1.06],
+  ['Book', 'Playfair', 750, 2, 0.98],
+  ['Minimal', 'Inter', 450, 1, 0.81],
+  ['Typewriter', 'Mono', 800, 2, 0.88],
+  ['Bold', 'Inter', 900, 0, 1.16],
+  ['Nastaliq', 'Nastaliq', 650, 1, 0.92],
+] as const
+const animations = ['Still', 'Pop', 'Reveal', 'Focus', 'Solo']
+const classic = families.flatMap(([name, font, weight, box, scale], group) =>
+  animations.map((motion, anim) => ({
+    name: name + ' · ' + motion,
+    font,
+    weight,
+    box,
+    scale,
+    anim,
+    group,
+    upper: [1, 3, 5, 6, 10].includes(group),
+  })),
+)
+export const presets = [...classic, ...signature]
+export function splitWords(text: string, r: Range): Word[] {
+  const tokens = text.trim().split(/\s+/).filter(Boolean)
+  const period = (r.end - r.start) / tokens.length
+  return tokens.map((text, i) => ({ text, start: r.start + i * period, end: r.start + (i + 1) * period }))
+}
+// Preserve WebVTT inline time tags. Only interpolate words between adjacent anchors.
+export function subtitles(raw: string, duration: number) {
+  const list: Word[] = []
+  for (const cue of raw
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n\s*\n/)) {
+    if (/^(?:NOTE|STYLE|REGION)(?:\s|$)/.test(cue)) continue
+    const rows = cue.split('\n'),
+      i = rows.findIndex((l) => l.includes('-->'))
+    if (i < 0) continue
+    const [start, end] = rows[i]
+      .trim()
+      .split(/\s+-->\s+/)
+      .map((l) => parse(l.split(/\s+/)[0]))
+    if (!(end > start && start < duration && Number.isFinite(end))) continue
+    const text = rows.slice(i + 1).join(' ')
+    let at = start,
+      offset = 0
+    function add(until: number, stop: number) {
+      const clean = text
+        .slice(offset, stop)
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&')
+      if (at < duration && until > at)
+        for (const w of splitWords(clean, { start: at, end: until })) {
+          if (w.start < duration) list.push({ ...w, end: Math.min(w.end, duration) })
+        }
+    }
+    for (const match of text.matchAll(/<((?:\d+:)?\d{2}:\d{2}\.\d{3})>/g)) {
+      const stamp = parse(match[1])
+      if (stamp > at && stamp < end) {
+        add(stamp, match.index)
+        offset = match.index + match[0].length
+        at = stamp
+      }
+    }
+    add(end, text.length)
+  }
+  if (!list.length) throw Error('No timed subtitles found within the video.')
+  return list.sort((a, b) => a.start - b.start)
+}
+export function asSubtitle(words: Word[], range: Range, vtt = false, length = 1) {
+  const stamp = (x: number) =>
+    time(clamp(x - range.start, 0, range.end - range.start)).replace('.', vtt ? '.' : ',')
+  const lines: string[] = []
+  for (let i = 0; i < words.length;) {
+    const w = words[i]
+    if (w.start >= range.end) break
+    if (w.end <= range.start) {
+      i++
+      continue
+    }
+    const end = length > 1 ? phrase(words, i, length, range).end : i + 1
+    const raw = words
+      .slice(i, end)
+      .map((w) => w.text)
+      .join(' ')
+    const text = raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    lines.push(
+      (vtt ? '' : lines.length + 1 + '\n') +
+        stamp(w.start) +
+        ' --> ' +
+        stamp(words[end - 1].end) +
+        '\n' +
+        text +
+        '\n',
+    )
+    i = end
+  }
+  return (vtt ? 'WEBVTT\n\n' : '') + lines.join('\n')
+}
+
+export function active(words: Word[], t: number) {
+  let l = 0,
+    r = words.length
+  while (l < r) {
+    const m = (l + r) >> 1
+    if (words[m].start <= t) l = m + 1
+    else r = m
+  }
+  return l && words[l - 1].end > t ? l - 1 : -1
+}
+function paint(ctx: Context, texts: string[], index: number, t: number, id: number, size: number, y: number) {
+  const p = presets[id] ?? presets[0],
+    w = ctx.canvas.width,
+    h = ctx.canvas.height
+  const rtl = texts.some((x) => /[\u0600-\u08ff]/.test(x))
+  const name = rtl ? 'Nastaliq' : p.font
+  const px = Math.min(h * 0.072, w * 0.093) * p.scale * size
+  ctx.save()
+  ctx.font = p.weight + ' ' + px + 'px ' + name + ', Inter, Nastaliq, Bengali, Devanagari, sans-serif'
+  ctx.direction = rtl ? 'rtl' : 'ltr'
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+  const txt = texts.map((x) => (p.upper ? x.toUpperCase() : x))
+  const widths = txt.map((x) => ctx.measureText(x).width)
+  const gap = px * 0.27
+  const width = widths.reduce((s, v) => s + v, 0) + gap * (texts.length - 1)
+  let scale = Math.min(1, (w * 0.85) / Math.max(1, width))
+  if (p.anim === 1 || p.anim === 4) scale *= 1 - 0.16 * Math.exp(-t * 18) * Math.cos(t * 26)
+  const row = px * (rtl ? 2.3 : 1.36)
+  ctx.translate(w / 2, clamp((y * h) / 100, row * scale * 0.58, h - row * scale * 0.58))
+  ctx.scale(scale, scale)
+  ctx.lineJoin = 'round'
+  if (p.box === 1 || p.box === 2) {
+    ctx.fillStyle = p.box === 1 ? '#000d' : '#fff'
+    ctx.beginPath()
+    ctx.roundRect(-width / 2 - px * 0.34, -row / 2, width + px * 0.68, row, px * 0.15)
+    ctx.fill()
+  } else {
+    ctx.shadowColor = '#000'
+    ctx.shadowBlur = px * 0.12
+    ctx.shadowOffsetY = px * 0.045
+  }
+  let x = -width / 2
+  for (let i = 0; i < txt.length; i++) {
+    const cx = (x + widths[i] / 2) * (rtl ? -1 : 1)
+    x += widths[i] + gap
+    if (p.anim === 2 && i > index) continue
+    ctx.globalAlpha = p.anim === 3 && index !== i ? 0.43 : 1
+    ctx.fillStyle = p.box === 2 ? '#090909' : '#fff'
+    if (p.box === 3) {
+      ctx.strokeStyle = '#000'
+      ctx.lineWidth = px * 0.16
+      ctx.strokeText(txt[i], cx, 0)
+    }
+    ctx.fillText(txt[i], cx, 0)
+  }
+  ctx.restore()
+}
+export function overlay(ctx: Context, e: Edit, t: number) {
+  if (e.title.trim() && t >= e.range.start && t < e.range.start + e.titleUntil)
+    paint(ctx, [e.title], 0, 1, 10, 1.18, 19)
+  if (!e.captions) return
+  const i = active(e.words, t)
+  if (i < 0) return
+  const count = presets[e.style]?.anim === 4 ? 1 : (e.phraseLength ?? 4)
+  const { first, end } = phrase(e.words, i, count, e.range)
+  const texts = e.words.slice(first, end).map((w) => w.text)
+  const word = e.words[i]
+  const elapsed = t - word.start
+  if (e.style >= classic.length)
+    motion(
+      ctx,
+      texts,
+      i - first,
+      elapsed,
+      clamp(elapsed / Math.max(0.001, word.end - word.start), 0, 1),
+      e.style - classic.length,
+      e.size,
+      e.position,
+    )
+  else paint(ctx, texts, i - first, elapsed, e.style, e.size, e.position)
+}
+
+// Start a fresh line at the trim point, after a sentence, or after a long pause.
+// Immutable transcript references keep playback and repeated exports linear.
+const cache = new WeakMap<Word[], { start: number; count: number; heads: Uint32Array }>()
+export function phrase(words: Word[], i: number, count: number, range: Range) {
+  let map = cache.get(words)
+  if (!map || map.start !== range.start || map.count !== count) {
+    const heads = new Uint32Array(words.length)
+    let first = 0
+    for (let n = 1; n < words.length; n++) {
+      const last = words[n - 1]
+      if (
+        n - first >= count ||
+        last.end <= range.start ||
+        words[n].start - last.end > 0.6 ||
+        /[.!?؟۔。।][”’"']?$/u.test(last.text)
+      )
+        first = n
+      heads[n] = first
+    }
+    map = { start: range.start, count, heads }
+    cache.set(words, map)
+  }
+  const first = map.heads[i]
+  let end = i + 1
+  while (end < words.length && map.heads[end] === first && words[end].start < range.end) end++
+  return { first, end }
+}

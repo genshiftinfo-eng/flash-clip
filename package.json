@@ -1,0 +1,57 @@
+{
+  "name": "flash-clip",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "dev": "pnpm prepareAssets && node scripts/extension.mjs --dev && next dev apps/studio --webpack",
+    "check": "tsc --noEmit",
+    "prepareAssets": "node scripts/assets.mjs",
+    "build": "pnpm prepareAssets && pnpm check && next build apps/studio --webpack && node scripts/extension.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "preview": "node scripts/serve.mjs",
+    "lint": "eslint apps packages",
+    "release": "pnpm build && node scripts/release.mjs && node scripts/delivery.mjs",
+    "test:live": "node tests/real-sites.mjs",
+    "test:browser": "node tests/flows.mjs && node tests/package.mjs && node tests/interaction.mjs && node tests/compatibility.mjs && node tests/recovery.mjs && node tests/resilience.mjs && node tests/power.mjs && node tests/long-media.mjs && node tests/creative.mjs && node tests/accessibility.mjs"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/noto-nastaliq-urdu": "5.3.1",
+    "@fontsource-variable/noto-sans-bengali": "5.3.1",
+    "@fontsource-variable/noto-sans-devanagari": "5.3.2",
+    "@fontsource-variable/playfair-display": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@huggingface/transformers": "4.3.2",
+    "@mediabunny/aac-encoder": "1.66.8",
+    "client-zip": "2.5.0",
+    "idb": "8.0.4",
+    "lucide-react": "1.94.0",
+    "mediabunny": "1.66.8",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/chrome": "0.3.10",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.11.1",
+    "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "sharp": "0.35.6",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

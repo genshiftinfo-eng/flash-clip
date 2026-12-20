@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Flash Clip",
+  "version": "0.4.0",
+  "background": { "service_worker": "background.js" },
+  "description": "Find accessible video, download media and open the local editor to trim, caption and export clips.",
+  "minimum_chrome_version": "121",
+  "action": { "default_title": "Flash Clip", "default_popup": "popup.html" },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
+  "permissions": ["activeTab", "scripting", "downloads", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; worker-src 'self'"
+  }
+}

@@ -1,0 +1,8 @@
+**/public/
+**/next-env.d.ts
+**/.next/
+**/out/
+dist
+test-results
+pnpm-lock.yaml
+documentation/licenses
