@@ -13,13 +13,13 @@ import {
   ArrowUpFromLine,
   Plus,
   X,
-  Puzzle,
-  ArrowUpRight,
   ChevronDown,
   LoaderCircle,
   Download,
   Film,
   ShieldCheck,
+  Grid2x2,
+  Play,
 } from 'lucide-react'
 import { download } from '../../../packages/storage'
 import { task } from '../../../packages/media-core/client'
@@ -29,9 +29,19 @@ import { extension, useMedia } from './useMedia'
 import { Viewer } from './Viewer'
 import { Timeline } from './Timeline'
 import { Downloads } from './Downloads'
-import { Media, Trim, AudioPanel, Frame, Exports } from './Tools'
+import { Media, Trim, SavedClips, AudioPanel, Frame, Exports } from './Tools'
 import { Captions, Highlights } from './Captions'
 import { ExportDialog, ImportDialog, Record, Settings, Help } from './Dialogs'
+import { getToolBySlug, resolveToolSlugFromLocation } from './seo/toolsRegistry'
+import { ToolContextBanner, ToolGuideDrawer, useSeoHead } from './seo/SeoEngine'
+import type { ExportPreset } from '../../../packages/media-core/capabilities'
+import { DockWorkspace, type DockWorkspaceHandle } from './workspace/DockWorkspace'
+import { WorkspaceMenu } from './workspace/WorkspaceMenu'
+import {
+  isToolBrowserTab,
+  type DockPanelId,
+  type WorkspacePresetId,
+} from './workspace/dockLayout'
 
 const tools = {
   Media: FolderOpen,
@@ -43,7 +53,7 @@ const tools = {
   Audio: AudioLines,
   Exports: Download,
 }
-export default function Studio() {
+export default function Studio({ initialToolSlug }: { initialToolSlug?: string } = {}) {
   const [message, notify] = useState(''),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const toast = useCallback((s: string) => {
@@ -54,34 +64,92 @@ export default function Studio() {
   const m = useMedia(toast),
     asset = m.project?.asset,
     e = m.project?.edit
+  const initialTool = getToolBySlug(initialToolSlug)
+  const [activeToolSlug, setActiveToolSlug] = useState<string | null>(initialTool?.slug ?? null)
+  const [bannerDismissed, setBannerDismissed] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const activeTool = getToolBySlug(activeToolSlug)
+  const inspectorRef = useRef<HTMLElement>(null)
+  useSeoHead(activeTool)
+  const initialRailTab: Tool = initialTool?.railTab ?? 'Trim'
   const [popup, modal] = useState<Popup>(null),
-    [chosen, choose] = useState<Tool>('Trim'),
-    [closed, close] = useState(false),
+    [chosen, choose] = useState<Tool>(initialRailTab),
+    [inspectorTab, setInspectorTab] = useState<Tool>(isToolBrowserTab(initialRailTab) ? 'Trim' : initialRailTab),
+    [browserTab, setBrowserTab] = useState<Tool>(isToolBrowserTab(initialRailTab) ? initialRailTab : 'Media'),
+    [workspaceOpen, setWorkspaceOpen] = useState(false),
+    [activePreset, setActivePreset] = useState<WorkspacePresetId>('default'),
+    [openPanels, setOpenPanels] = useState<DockPanelId[]>(['preview', 'timeline', 'inspector', 'saved-clips']),
+    [workspaceReady, setWorkspaceReady] = useState(false),
     [loop, setLoop] = useState(false)
+  const dockRef = useRef<DockWorkspaceHandle>(null)
   const [t, update] = useState(0),
     [playing, play] = useState(false),
     [drop, drag] = useState(false),
     [format, output] = useState<Format>('MP4'),
+    [exportPreset, setExportPreset] = useState<ExportPreset | null>(null),
+    [alphaPreview, setAlphaPreview] = useState(false),
+    [splitCompare, setSplitCompare] = useState(false),
     [eraseId, erase] = useState('')
+  const openToolTab = useCallback((nextTab: Tool) => {
+    choose(nextTab)
+    if (isToolBrowserTab(nextTab)) {
+      setBrowserTab(nextTab)
+      dockRef.current?.openOrFocusPanel('tool-browser', nextTab)
+    } else {
+      setInspectorTab(nextTab)
+      dockRef.current?.openOrFocusPanel('inspector', 'Inspector · ' + nextTab)
+    }
+  }, [])
+  const navigateTool = useCallback(
+    (slug: string) => {
+      const next = getToolBySlug(slug)
+      if (!next) return
+      setActiveToolSlug(next.slug)
+      setBannerDismissed(false)
+      openToolTab(next.railTab)
+      if (!extension && typeof window !== 'undefined') {
+        const targetUrl = '/tools/' + next.slug
+        if (window.location.pathname !== targetUrl) window.history.pushState({ tool: next.slug }, '', targetUrl)
+      }
+      inspectorRef.current?.scrollTo({ top: 0 })
+    },
+    [openToolTab],
+  )
   useEffect(() => {
     if (extension && location.hash === '#youtube' && asset) modal('import')
   }, [asset?.id])
   useEffect(() => {
+    function syncLocation() {
+      const resolved = resolveToolSlugFromLocation(window.location.pathname, window.location.search)
+      if (resolved) {
+        const found = getToolBySlug(resolved)
+        if (found) {
+          setActiveToolSlug(found.slug)
+          setBannerDismissed(false)
+          openToolTab(found.railTab)
+        }
+      } else if (!initialToolSlug) {
+        setActiveToolSlug(null)
+      }
+    }
     function route() {
       if (location.hash === '#captions') {
-        choose('Captions')
-        close(false)
+        openToolTab('Captions')
       }
       if (location.hash === '#downloads') {
         history.replaceState(null, '', location.pathname + location.search)
-        choose('Downloads')
-        close(false)
+        openToolTab('Downloads')
       }
     }
+    syncLocation()
     route()
     window.addEventListener('hashchange', route)
-    return () => window.removeEventListener('hashchange', route)
-  }, [])
+    window.addEventListener('popstate', syncLocation)
+    return () => {
+      window.removeEventListener('hashchange', route)
+      window.removeEventListener('popstate', syncLocation)
+    }
+  }, [initialToolSlug, openToolTab])
   const video = useRef<HTMLVideoElement>(null),
     files = useRef<HTMLInputElement>(null),
     end = useRef(0),
@@ -91,12 +159,12 @@ export default function Studio() {
   start.current = e?.range.start || 0
   loopRef.current = loop
   const tool = (s: Tool) => {
-    choose(s)
-    close(false)
+    openToolTab(s)
   }
-  const showExport = (f: Format = 'MP4') => {
+  const showExport = (f: Format = 'MP4', preset: ExportPreset | null = null) => {
     video.current?.pause()
-    output(f)
+    setExportPreset(preset)
+    output(preset?.format ?? f)
     modal('export')
   }
   const seek = (x: number) => {
@@ -203,7 +271,7 @@ export default function Studio() {
       v.removeEventListener('loadedmetadata', init)
       v.removeEventListener('ended', ended)
     }
-  }, [asset?.id])
+  }, [asset?.id, workspaceReady])
   useEffect(() => {
     const audio = () => showExport('M4A')
     window.addEventListener('extract-audio', audio)
@@ -284,24 +352,80 @@ export default function Studio() {
     return (
       <div className="loading">
         <Brand />
-        {message || m.busy?.status || 'Open a local video'}
-        <label className="secondary button">
-          Choose video files
-          <input
-            hidden
-            type="file"
-            accept="video/*"
-            multiple
+        <span className="loading-status">
+          {message || m.busy?.status || activeTool?.dropzonePrompt || 'Open a local video'}
+        </span>
+        <div className="loading-actions">
+          <label className="secondary button">
+            Choose video files
+            <input
+              hidden
+              type="file"
+              accept="video/*"
+              multiple
+              disabled={!!m.busy}
+              onChange={(ev) => ingest(Array.from(ev.target.files || []))}
+            />
+          </label>
+          <button
+            type="button"
+            className="primary"
             disabled={!!m.busy}
-            onChange={(ev) => ingest(Array.from(ev.target.files || []))}
-          />
-        </label>
+            onClick={() => void m.loadSample(Boolean(activeTool?.sampleWithCaptions))}
+          >
+            <Play fill="currentColor" />
+            Load sample project
+          </button>
+        </div>
       </div>
     )
   const c: Controls = { asset, e, t, seek, set: m.patch, select, tool, modal, toast }
+  const previewRange = (r: Range) => {
+    select(r)
+    end.current = r.end
+    start.current = r.start
+    const v = video.current
+    if (v) {
+      v.currentTime = r.start
+      void v.play().catch(() => toast('Press Space to preview.'))
+    }
+  }
+  const browserOpen = openPanels.includes('tool-browser')
+  const inspectorOpen = openPanels.includes('inspector')
+  const renderToolContextBanner = (tab: Tool) =>
+    activeTool && !bannerDismissed && tab === activeTool.railTab ? (
+      <ToolContextBanner
+        tool={activeTool}
+        onPick={pick}
+        onSample={() => {
+          video.current?.pause()
+          void m.loadSample(Boolean(activeTool.sampleWithCaptions)).then(() => {
+            toast('Loaded sample project (Lunar Orbit.mp4).')
+          })
+        }}
+        onOpenGuide={() => {
+          setGuideOpen(true)
+          requestAnimationFrame(() => {
+            document.getElementById('tool-guide-content')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+          })
+        }}
+        onDismiss={() => setBannerDismissed(true)}
+      />
+    ) : null
+
+  const renderToolGuide = (tab: Tool) =>
+    activeTool && tab === activeTool.railTab ? (
+      <ToolGuideDrawer
+        tool={activeTool}
+        open={guideOpen}
+        onToggle={() => setGuideOpen((v) => !v)}
+        onNavigateTool={navigateTool}
+      />
+    ) : null
+
   return (
     <main
-      className={closed ? 'collapsed' : ''}
+      className="dock-shell"
       onDragOver={(ev) => {
         ev.preventDefault()
         drag(true)
@@ -335,6 +459,10 @@ export default function Studio() {
         </button>
         {asset.id === 'sample' && <span className="sample">Sample</span>}
         <div className="spacer" />
+        <span className="gpu-pill" title="100% local processing via WebCodecs and WebGL2">
+          <span className="gpu-dot" aria-hidden="true" />
+          Local GPU · 0 MB Uploaded · Free 4K
+        </span>
         <button className="local" title="Project and privacy" onClick={() => modal('settings')}>
           <ShieldCheck />
           Local project
@@ -351,15 +479,31 @@ export default function Studio() {
       <nav aria-label="Editing tools">
         {(Object.keys(tools) as Tool[]).map((s) => {
           const Glyph = tools[s]
+          const isBrowser = isToolBrowserTab(s)
+          const isCurrent = isBrowser
+            ? browserOpen && browserTab === s && chosen === s
+            : inspectorOpen && inspectorTab === s && chosen === s
           return (
             <button
-              aria-expanded={chosen === s && !closed}
-              aria-controls="inspector"
-              className={chosen === s && !closed ? 'current' : ''}
+              aria-expanded={isCurrent}
+              aria-controls={isBrowser ? 'tool-browser-panel' : 'inspector'}
+              className={isCurrent ? 'current' : ''}
               key={s}
               onClick={() => {
-                if (s === chosen) close(!closed)
-                else tool(s)
+                if (isBrowser) {
+                  if (browserOpen && browserTab === s && chosen === s) {
+                    dockRef.current?.closePanel('tool-browser')
+                    choose(inspectorTab)
+                  } else {
+                    openToolTab(s)
+                  }
+                } else {
+                  if (inspectorOpen && inspectorTab === s && chosen === s) {
+                    dockRef.current?.closePanel('inspector')
+                  } else {
+                    openToolTab(s)
+                  }
+                }
               }}
               title={s}
             >
@@ -369,6 +513,18 @@ export default function Studio() {
           )
         })}
         <div className="spacer" />
+        <button
+          type="button"
+          className={'icon rail-workspace-btn' + (workspaceOpen ? ' on' : '')}
+          data-workspace-trigger="true"
+          aria-label="Workspace layouts and panels"
+          aria-haspopup="menu"
+          aria-expanded={workspaceOpen}
+          title="Workspace presets & panel layout"
+          onClick={() => setWorkspaceOpen((v) => !v)}
+        >
+          <Grid2x2 />
+        </button>
         <Icon label="Keyboard shortcuts (?)" onClick={() => modal('help')}>
           <Keyboard />
         </Icon>
@@ -376,107 +532,221 @@ export default function Studio() {
           <Settings2 />
         </Icon>
       </nav>
-      <Viewer
-        key={asset.id}
-        {...c}
-        moveCaptions={chosen === 'Captions' && !closed}
-        video={video}
-        url={m.url}
-        step={step}
-        toggle={toggle}
-        playing={playing}
-        loop={loop}
-        setLoop={setLoop}
+      <WorkspaceMenu
+        open={workspaceOpen}
+        activePreset={activePreset}
+        openPanels={openPanels}
+        showToolsLink={!extension}
+        onSelectPreset={(preset) => {
+          dockRef.current?.applyPreset(preset, {
+            inspectorTitle: 'Inspector · ' + inspectorTab,
+            toolBrowserTitle: browserTab,
+            openToolBrowser: browserOpen,
+          })
+          toast(
+            preset === 'default'
+              ? 'Applied Default Workspace.'
+              : preset === 'timeline-focus'
+                ? 'Applied Timeline Focus layout.'
+                : 'Applied Vertical / Shorts layout.',
+          )
+        }}
+        onTogglePanel={(id) => {
+          const title =
+            id === 'inspector'
+              ? 'Inspector · ' + inspectorTab
+              : id === 'tool-browser'
+                ? browserTab
+                : undefined
+          dockRef.current?.togglePanel(id, title)
+        }}
+        onResetLayout={() => {
+          dockRef.current?.resetLayout({
+            inspectorTitle: 'Inspector · ' + inspectorTab,
+            toolBrowserTitle: browserTab,
+            openToolBrowser: false,
+          })
+          choose(inspectorTab)
+          toast('Workspace layout reset to factory defaults.')
+        }}
+        onClose={() => setWorkspaceOpen(false)}
       />
-      <aside aria-label={chosen} id="inspector" hidden={closed} key={chosen + asset.id}>
-        <div className="mobile-close">
-          <Icon label="Close tool" onClick={() => close(true)}>
-            <X />
-          </Icon>
-        </div>
-        {chosen === 'Downloads' && (
-          <Downloads
-            work={m.work}
-            c={c}
-            ingest={ingest}
-            jobs={m.jobs}
-            erase={m.removeJob}
-            refresh={m.refresh}
-          />
-        )}
-        {chosen === 'Trim' && (
-          <Trim
-            c={c}
-            mark={mark}
-            add={() => save()}
-            preview={(r) => {
-              select(r)
-              end.current = r.end
-              start.current = r.start
-              const v = video.current
-              if (v) {
-                v.currentTime = r.start
-                void v.play().catch(() => toast('Press Space to preview.'))
-              }
-            }}
-          />
-        )}
-        {chosen === 'Media' && (
-          <Media
-            c={c}
-            projects={m.projects}
-            pick={pick}
-            open={(id) => {
-              video.current?.pause()
-              m.open(id)
-                .then(() => tool('Trim'))
-                .catch((e) => toast(String(e)))
-            }}
-            erase={(id) => {
-              erase(id)
-              modal('delete')
-            }}
-          />
-        )}
-        {chosen === 'Frame' && <Frame projects={m.projects} c={c} />}
-        {chosen === 'Audio' && <AudioPanel c={c} extract={() => showExport('M4A')} />}
-        {chosen === 'Captions' && <Captions c={c} file={m.getFile} work={m.work} />}
-        {chosen === 'AI Clips' && <Highlights c={c} file={m.getFile} work={m.work} />}
-        {chosen === 'Exports' && (
-          <Exports
-            retry={m.retry}
-            jobs={m.jobs.filter((j) => j.source !== 'download')}
-            erase={m.removeJob}
-            c={c}
-          />
-        )}
-        {chosen === 'Trim' && !extension && (
-          <div className="extension-promo">
-            <button onClick={() => modal('settings')}>
-              <Puzzle />
-              Get Chrome extension
-              <ArrowUpRight />
-            </button>
-          </div>
-        )}
-      </aside>
-      <Timeline
-        {...c}
-        undo={() => m.history(true)}
-        redo={() => m.history(false)}
-        canUndo={m.canUndo}
-        canRedo={m.canRedo}
-        split={() => save(true)}
-        mark={mark}
+      <DockWorkspace
+        ref={dockRef}
+        videoRef={video}
+        initialInspectorTitle={'Inspector · ' + inspectorTab}
+        initialToolBrowserTitle={browserTab}
+        initialOpenToolBrowser={isToolBrowserTab(initialRailTab)}
+        onPresetChange={setActivePreset}
+        onOpenPanelsChange={setOpenPanels}
+        onHostsReady={() => setWorkspaceReady(true)}
+        onPanelClosed={(id) => {
+          if (id === 'tool-browser' && isToolBrowserTab(chosen)) {
+            choose(inspectorTab)
+          }
+        }}
+        panels={{
+          preview: (
+            <Viewer
+              key={asset.id}
+              {...c}
+              moveCaptions={browserOpen && browserTab === 'Captions'}
+              video={video}
+              url={m.url}
+              step={step}
+              toggle={toggle}
+              playing={playing}
+              loop={loop}
+              setLoop={setLoop}
+              alphaPreview={alphaPreview}
+              setAlphaPreview={setAlphaPreview}
+              splitCompare={splitCompare}
+              setSplitCompare={setSplitCompare}
+            />
+          ),
+          timeline: (
+            <Timeline
+              {...c}
+              undo={() => m.history(true)}
+              redo={() => m.history(false)}
+              canUndo={m.canUndo}
+              canRedo={m.canRedo}
+              split={() => save(true)}
+              mark={mark}
+            />
+          ),
+          inspector: (
+            <aside
+              ref={inspectorRef}
+              aria-label={inspectorTab}
+              id="inspector"
+              className="dock-aside"
+              data-tool-target={activeTool?.inspectorTarget || ''}
+              key={inspectorTab + asset.id + (activeTool?.slug || '')}
+            >
+              {renderToolContextBanner(inspectorTab)}
+              {inspectorTab === 'Trim' && (
+                <Trim
+                  c={c}
+                  mark={mark}
+                  add={() => {
+                    save()
+                    if (!openPanels.includes('saved-clips')) {
+                      dockRef.current?.openOrFocusPanel('saved-clips')
+                    }
+                  }}
+                  showSavedClips={false}
+                  autoOpenPauses={activeTool?.inspectorTarget === 'pause-cuts'}
+                  autoOpenSpeedRamp={activeTool?.inspectorTarget === 'speed-ramp'}
+                  preview={previewRange}
+                />
+              )}
+              {inspectorTab === 'Frame' && (
+                <Frame
+                  projects={m.projects}
+                  c={c}
+                  autoOpenColorStudio={activeTool?.inspectorTarget === 'color-studio'}
+                  splitCompare={splitCompare}
+                  onToggleSplitCompare={(next) =>
+                    setSplitCompare((prev) => (typeof next === 'boolean' ? next : !prev))
+                  }
+                />
+              )}
+              {renderToolGuide(inspectorTab)}
+            </aside>
+          ),
+          'saved-clips': (
+            <aside aria-label="Saved clips" id="saved-clips-panel" className="dock-aside saved-clips-aside">
+              <SavedClips c={c} preview={previewRange} />
+            </aside>
+          ),
+          'tool-browser': (
+            <aside
+              aria-label={browserTab}
+              id="tool-browser-panel"
+              className="dock-aside tool-browser-aside"
+              data-tool-target={activeTool?.inspectorTarget || ''}
+              key={browserTab + asset.id + (activeTool?.slug || '')}
+            >
+              {renderToolContextBanner(browserTab)}
+              {browserTab === 'Downloads' && (
+                <Downloads
+                  work={m.work}
+                  c={c}
+                  ingest={ingest}
+                  jobs={m.jobs}
+                  erase={m.removeJob}
+                  refresh={m.refresh}
+                />
+              )}
+              {browserTab === 'Media' && (
+                <Media
+                  c={c}
+                  projects={m.projects}
+                  pick={pick}
+                  open={(id) => {
+                    video.current?.pause()
+                    m.open(id)
+                      .then(() => tool('Trim'))
+                      .catch((e) => toast(String(e)))
+                  }}
+                  erase={(id) => {
+                    erase(id)
+                    modal('delete')
+                  }}
+                />
+              )}
+              {browserTab === 'Audio' && (
+                <AudioPanel c={c} file={m.getFile} work={m.work} extract={() => showExport('M4A')} />
+              )}
+              {browserTab === 'Captions' && (
+                <Captions
+                  c={c}
+                  file={m.getFile}
+                  work={m.work}
+                  autoOpenKinetic={activeTool?.inspectorTarget === 'kinetic-captions'}
+                />
+              )}
+              {browserTab === 'AI Clips' && <Highlights c={c} file={m.getFile} work={m.work} />}
+              {browserTab === 'Exports' && (
+                <Exports
+                  retry={m.retry}
+                  jobs={m.jobs.filter((j) => j.source !== 'download')}
+                  erase={m.removeJob}
+                  c={c}
+                  onLaunchPreset={(preset) => showExport(preset.format, preset)}
+                  onOpenDialog={() => showExport('MP4', null)}
+                  alphaPreview={alphaPreview}
+                  onToggleAlphaPreview={() => setAlphaPreview((v) => !v)}
+                />
+              )}
+              {renderToolGuide(browserTab)}
+            </aside>
+          ),
+        }}
       />
       {popup === 'import' && (
-        <ImportDialog c={c} submit={(url) => ingest([url])} pick={pick} record={() => modal('record')} />
+        <ImportDialog
+          c={c}
+          submit={(url) => ingest([url])}
+          pick={pick}
+          record={() => modal('record')}
+          onSample={() => {
+            modal(null)
+            video.current?.pause()
+            void m.loadSample(Boolean(activeTool?.sampleWithCaptions)).then(() => {
+              toast('Loaded sample project (Lunar Orbit.mp4).')
+            })
+          }}
+        />
       )}
       {popup === 'export' && (
         <ExportDialog
           c={c}
           initial={format}
+          initialPreset={exportPreset}
           submit={(s) => {
+            setExportPreset(null)
             modal(null)
             tool('Exports')
             void m.output(s)

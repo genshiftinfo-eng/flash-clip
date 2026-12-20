@@ -22,10 +22,99 @@ export type Work = (
 import { exportJobs, recover, deleteExport, type ExportSettings } from '../../../packages/storage/jobs'
 export type { ExportSettings }
 export const extension = typeof chrome !== 'undefined' && !!chrome.runtime?.id
+
+const FALLBACK_SAMPLE_INFO: Info & { bytes: number } = {
+  bytes: 8897422,
+  duration: 30,
+  width: 1920,
+  height: 1080,
+  audio: true,
+  fps: 30,
+  codec: 'AVC1',
+  thumbs: Array.from({ length: 16 }, () => '/lunar.jpg'),
+  peaks: [],
+  focus: Array.from({ length: 16 }, () => 0.5),
+}
+
+function createSampleProject(info: Info & { bytes: number }, withCaptions = false): Project {
+  return {
+    asset: { id: 'sample', name: 'Lunar Orbit.mp4', bytes: info.bytes, info },
+    edit: withCaptions
+      ? {
+          ...newEdit(info.duration),
+          range: { start: 5, end: 13 },
+          style: 61,
+          phraseLength: 3,
+          position: 72,
+          size: 1.18,
+          words: splitWords('Above the horizon. Chase the light. Across the moon. Into the dark.', {
+            start: 5,
+            end: 13,
+          }),
+        }
+      : { ...newEdit(info.duration), range: { start: 3, end: 24 } },
+    modified: 0,
+  }
+}
+
+function safeGetStorage(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+  } catch {
+    return null
+  }
+}
+
+function safeSetStorage(key: string, value: string) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
+  } catch {
+    /* Storage may be restricted in cross-origin iframes or private mode. */
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label = 'Timed out'): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(label)), ms)
+    promise.then(
+      (v) => {
+        clearTimeout(id)
+        resolve(v)
+      },
+      (err) => {
+        clearTimeout(id)
+        reject(err)
+      },
+    )
+  })
+}
+
+async function fetchSampleInfo(): Promise<(Info & { bytes: number }) | null> {
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null
+    try {
+      const res = await fetch('/sample.json', {
+        credentials: 'same-origin',
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      })
+      if (!res.ok) return null
+      const json = (await res.json()) as Info & { bytes: number }
+      return json && typeof json.duration === 'number' && json.duration > 0 ? json : null
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  } catch {
+    return null
+  }
+}
+
 export function useMedia(toast: (s: string) => void) {
-  const [project, setProject] = useState<Project>(),
+  const initialSample = useRef<Project | null>(null)
+  if (!initialSample.current) initialSample.current = createSampleProject(FALLBACK_SAMPLE_INFO)
+  const [project, setProject] = useState<Project | undefined>(() => initialSample.current!),
     [projects, list] = useState<Project[]>([]),
-    [url, setUrl] = useState(''),
+    [url, setUrl] = useState('/lunar-orbit.mp4'),
     [jobs, queue] = useState<Job[]>([])
   const [busy, busySet] = useState<{ status: string; fraction?: number }>()
   const [saveError, saveWarning] = useState('')
@@ -35,10 +124,10 @@ export function useMedia(toast: (s: string) => void) {
   const [undoStack, undoSet] = useState<Edit[]>([]),
     [redoStack, redoSet] = useState<Edit[]>([])
   const source = useRef<Blob | null>(null),
-    sample = useRef<Project | null>(null),
+    sample = useRef<Project | null>(initialSample.current),
     stack = useRef(false),
     touched = useRef(false)
-  const last = useRef<Project | undefined>(undefined)
+  const last = useRef<Project | undefined>(initialSample.current)
   const cancel = () => controller.current?.abort()
   const work: Work = async (status, run) => {
     if (controller.current) return
@@ -125,7 +214,7 @@ export function useMedia(toast: (s: string) => void) {
   async function open(id: string, discard = false) {
     if (!discard && last.current && touched.current) await persist(last.current)
     const p = id === 'sample' ? sample.current : await (await data()).get('projects', id)
-    if (!p) throw Error('Cannot open this project.')
+    if (!p || !p.asset || !p.edit) throw Error('Cannot open this project.')
     const blob = id === 'sample' ? null : await read(id)
     if (id !== 'sample') revisions.current.set(id, p.revision ?? String(p.modified))
     saveWarning('')
@@ -136,8 +225,7 @@ export function useMedia(toast: (s: string) => void) {
     setProject(p)
     undoSet([])
     redoSet([])
-    if (!extension && (id !== 'sample' || location.hash !== '#captions'))
-      localStorage.setItem('flash-current', id)
+    if (!extension && (id !== 'sample' || location.hash !== '#captions')) safeSetStorage('flash-current', id)
   }
   useEffect(
     () => () => {
@@ -215,41 +303,38 @@ export function useMedia(toast: (s: string) => void) {
     window.addEventListener('pointerup', release)
     ;(async () => {
       const captionDemo = location.hash === '#captions'
-      const key = extension || captionDemo ? 'sample' : localStorage.getItem('flash-current') || 'sample'
-      const info: (Info & { bytes: number }) | null = await fetch('/sample.json')
-        .then((r) => r.json())
-        .catch(() => null)
+      const savedKey = extension || captionDemo ? 'sample' : safeGetStorage('flash-current') || 'sample'
+      const info = await fetchSampleInfo()
       if (!live) return
-      if (info)
-        sample.current = {
-          asset: { id: 'sample', name: 'Lunar Orbit.mp4', bytes: info.bytes, info },
-          edit: captionDemo
-            ? {
-                ...newEdit(info.duration),
-                range: { start: 5, end: 13 },
-                style: 61,
-                phraseLength: 3,
-                position: 72,
-                size: 1.18,
-                words: splitWords('Above the horizon. Chase the light. Across the moon. Into the dark.', {
-                  start: 5,
-                  end: 13,
-                }),
-              }
-            : { ...newEdit(info.duration), range: { start: 3, end: 24 } },
-          modified: 0,
+      if (info) {
+        const enriched = createSampleProject(info, captionDemo)
+        sample.current = enriched
+        if (last.current?.asset.id === 'sample' && !controller.current) {
+          const nextSample: Project = {
+            ...enriched,
+            edit: touched.current ? last.current.edit : enriched.edit,
+          }
+          sample.current = nextSample
+          last.current = nextSample
+          setProject(nextSample)
         }
-      const fallback = sample.current ? 'sample' : (await projectList())[0]?.asset.id
-      if (last.current || controller.current) return
-      if (fallback) await open(key).catch(() => open(fallback))
-      else toast('Sample is unavailable. Import a video to continue.')
-      await recover()
-      await refresh()
+      } else if (captionDemo && last.current?.asset.id === 'sample' && !touched.current) {
+        const capSample = createSampleProject(FALLBACK_SAMPLE_INFO, true)
+        sample.current = capSample
+        last.current = capSample
+        setProject(capSample)
+      }
+      if (savedKey && savedKey !== 'sample' && !touched.current && !controller.current) {
+        await withTimeout(open(savedKey), 2500, 'Saved project timed out').catch(() => {})
+      }
+      await withTimeout(recover(), 2500, 'Recovery timed out').catch(() => {})
+      await withTimeout(refresh(), 2500, 'Library refresh timed out').catch(() => {})
       if (extension) {
         const token = location.hash.slice(1)
         if (/^[a-f0-9-]{36}$/.test(token)) {
           const payload = (await chrome.storage.session.get(token))[token] as
-            { url: string; download?: boolean; audio?: boolean; range?: Range; expires: number } | undefined
+            | { url: string; download?: boolean; audio?: boolean; range?: Range; expires: number }
+            | undefined
           if (!payload)
             throw Error('This transfer is no longer available. Reopen the media from the extension.')
           if (payload) {
@@ -285,7 +370,7 @@ export function useMedia(toast: (s: string) => void) {
           }
         }
       }
-    })().catch((e) => toast(String(e)))
+    })().catch((e) => toast(e instanceof Error ? e.message : String(e)))
     return () => {
       live = false
       window.removeEventListener('pointerup', release)
@@ -316,6 +401,31 @@ export function useMedia(toast: (s: string) => void) {
       }
     })
   }
+  async function loadSample(withCaptions = false) {
+    if (!sample.current) {
+      const info = (await fetchSampleInfo()) ?? FALLBACK_SAMPLE_INFO
+      sample.current = createSampleProject(info, withCaptions)
+    }
+    if (withCaptions && !sample.current.edit.words.length) {
+      const info = sample.current.asset.info
+      sample.current = {
+        ...sample.current,
+        edit: {
+          ...newEdit(info.duration),
+          range: { start: 5, end: 13 },
+          style: 61,
+          phraseLength: 3,
+          position: 72,
+          size: 1.18,
+          words: splitWords('Above the horizon. Chase the light. Across the moon. Into the dark.', {
+            start: 5,
+            end: 13,
+          }),
+        },
+      }
+    }
+    await open('sample', true)
+  }
   return {
     project,
     saveError,
@@ -331,6 +441,7 @@ export function useMedia(toast: (s: string) => void) {
     url,
     projects,
     open,
+    loadSample,
     patch,
     history,
     canUndo: !!undoStack.length,

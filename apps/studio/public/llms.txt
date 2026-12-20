@@ -1,0 +1,24 @@
+# Flash Clip Studio
+
+> 100% local GPU browser video editor for trimming, reframing, kinetic captions, speed ramping, beat sync, 3D LUT color grading, and free 4K 60fps export with zero uploads and zero watermarks.
+
+## Architecture & Privacy Guarantees
+- Processing: Runs entirely on the user's CPU/GPU via WebCodecs (`mediabunny`), WebGL2, Web Audio API, Web Workers, and Origin Private File System (OPFS).
+- Zero Uploads: 0 MB of video or audio is uploaded to any server.
+- Zero Watermarks & Zero Login: All resolutions up to 3840x2160 at 60fps and transparent VP9 WebM alpha exports are free.
+- Deep-Link Routing: Every tool is accessible directly at `/tools/<slug>` or via SPA query fallback `/?tool=<slug>`, immediately opening the corresponding studio workspace and inspector panel.
+
+## Tool Directory
+- [All Tools Hub](/tools): Complete directory of local video editing tools.
+- [Free 4K 60fps & Alpha Video Exporter](/tools/free-4k-60fps-video-exporter-no-watermark): Hardware-probed WebCodecs MP4 (H.264/HEVC) up to 4K 60fps and transparent alpha WebM (VP9) streamed via OPFS.
+- [Kinetic Animated Captions Maker](/tools/kinetic-animated-captions-maker): Deterministic frame-exact word-level kinetic subtitles, local Whisper speech-to-text, 72+ presets, custom fonts, and SRT/VTT import/export.
+- [Curve Speed Ramp & Optical Motion Blur](/tools/curve-speed-ramp-motion-blur-editor): Bezier velocity curve remapping (0.1x to 8x), pitch-preserved audio stretching, and GPU shutter-angle directional motion blur.
+- [Auto Beat-Sync & Sidechain Audio Ducking](/tools/auto-beat-sync-audio-ducking-editor): Off-thread spectral-flux BPM beat tracking with magnetic timeline markers and RMS sidechain voice ducking.
+- [Analog Film Halation, Bloom & 3D LUT Studio](/tools/analog-film-halation-3d-lut-color-grading): Hardware WebGL2 3D `.cube` LUT texture grading, 3-pass red-orange analog film halation, highlight bloom, and live split-screen Before/After wipe.
+- [Frame-Accurate Video Trimmer & Sequence Builder](/tools/video-trimmer): Exact frame stepping, split, reorder, batch export, joined sequence rendering, and lossless MP4 stream copy.
+- [Cut Quiet Pauses & Automatic Silence Remover](/tools/cut-quiet-pauses): Audio waveform peak analysis for jump-cutting dead air with automatic edge padding.
+- [Local Highlight & AI Clip Finder](/tools/ai-clips): On-device highlight discovery with automatic 9:16 subject-tracking reframing.
+
+## Supported Media Formats
+- Video Input: MP4, MOV, MKV, WebM, M4V, TS, unencrypted on-demand HLS (`.m3u8`).
+- Export Formats: MP4 (H.264 / HEVC), WebM (VP9 / Alpha), Fast Stream Copy MP4, M4A (AAC), WAV (PCM), SRT, WebVTT.

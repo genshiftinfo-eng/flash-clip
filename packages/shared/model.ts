@@ -29,6 +29,89 @@ export function layerBox(layer: Layer, aspect: number, width: number, height: nu
   const h = w / aspect
   return { x: (width - w) * layer.x, y: (height - h) * layer.y, w, h }
 }
+export type KineticPresetId =
+  | 'none'
+  | 'spring-pop'
+  | 'karaoke-pill'
+  | 'punch-scale'
+  | 'slide-snap'
+  | 'typewriter-beam'
+  | 'word-glow'
+export type KineticStyle = {
+  preset: KineticPresetId
+  accentColor: string
+  textColor: string
+  strokeColor: string
+  strokeWidth: number
+  springDamping: number
+  springStiffness: number
+  activeScale: number
+  uppercase: boolean
+  customFontId?: string
+  customFontName?: string
+  customFontLabel?: string
+}
+export type SpeedRampPresetId = 'none' | 'montage' | 'hero-slowmo' | 'bullet-time' | 'flash-whip' | 'custom'
+export type SpeedRampPoint = {
+  x: number
+  speed: number
+}
+export type SpeedRamp = {
+  enabled: boolean
+  preset: SpeedRampPresetId
+  points: SpeedRampPoint[]
+  curveTension: number
+  shutterAngle: number
+  preservePitch: boolean
+}
+export type CustomFontRef = {
+  id: string
+  name: string
+  label: string
+}
+export type BeatDensity = 'bars' | 'beats' | 'all'
+export type DuckingConfig = {
+  enabled: boolean
+  thresholdDb: number
+  reductionDb: number
+  attackMs: number
+  releaseMs: number
+  useTranscript: boolean
+}
+export type AudioPro = {
+  bpm: number
+  confidence: number
+  beats: number[]
+  bars: number[]
+  onsets: number[]
+  snapToBeats: boolean
+  beatDensity: BeatDensity
+  ducking: DuckingConfig
+}
+export type ColorPresetId =
+  | 'none'
+  | 'kodak-500t'
+  | 'fuji-2383'
+  | 'bleach-bypass'
+  | 'gold-chrome'
+  | 'noir-tri-x'
+export type ColorGrade = {
+  enabled: boolean
+  preset: ColorPresetId
+  lutIntensity: number
+  customLutId?: string
+  customLutName?: string
+  exposure: number
+  contrast: number
+  saturation: number
+  temperature: number
+  halation: number
+  halationThreshold: number
+  bloom: number
+  bloomThreshold: number
+  grain: number
+  vignette: number
+}
 export type Edit = {
   layer?: Layer
   range: Range
@@ -40,13 +123,19 @@ export type Edit = {
   size: number
   position: number
   captions: boolean
+  captionFont?: string
+  customFont?: CustomFontRef
   muted: boolean
   title: string
   titleUntil: number
   language: string
+  kinetic?: KineticStyle
+  speedRamp?: SpeedRamp
+  audioPro?: AudioPro
+  colorGrade?: ColorGrade
 }
 export type Project = { revision?: string; asset: Asset; edit: Edit; modified: number }
-export type Format = 'MP4' | 'WebM' | 'Copy' | 'M4A' | 'WAV'
+export type Format = 'MP4' | 'WebM' | 'WebMAlpha' | 'Copy' | 'M4A' | 'WAV'
 export type Render = {
   joined?: boolean
   asset: Asset
@@ -54,6 +143,12 @@ export type Render = {
   format: Format
   quality: 'Medium' | 'High' | 'Very high'
   resolution: number
+  fps?: number
+  bitrateMbps?: number
+  codec?: 'avc' | 'hevc' | 'vp9' | 'av1'
+  alpha?: boolean
+  alphaOverlayOnly?: boolean
+  hardwareAcceleration?: 'no-preference' | 'prefer-hardware' | 'prefer-software'
 }
 export const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
 export const basename = (name: string) => name.replace(/\.[^.]+$/, '')
@@ -172,10 +267,98 @@ export const projectSchema = z.object({
   size: z.number().min(0.4).max(3),
   position: z.number().min(0).max(100),
   captions: z.boolean(),
+  captionFont: z.string().max(80).optional(),
+  customFont: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      label: z.string(),
+    })
+    .optional(),
   muted: z.boolean(),
   title: z.string(),
   titleUntil: z.number().nonnegative(),
   language: z.string(),
+  kinetic: z
+    .object({
+      preset: z.enum([
+        'none',
+        'spring-pop',
+        'karaoke-pill',
+        'punch-scale',
+        'slide-snap',
+        'typewriter-beam',
+        'word-glow',
+      ]),
+      accentColor: z.string(),
+      textColor: z.string(),
+      strokeColor: z.string(),
+      strokeWidth: z.number().min(0).max(0.3),
+      springDamping: z.number().min(2).max(30),
+      springStiffness: z.number().min(8).max(50),
+      activeScale: z.number().min(1).max(1.6),
+      uppercase: z.boolean(),
+      customFontId: z.string().optional(),
+      customFontName: z.string().optional(),
+      customFontLabel: z.string().optional(),
+    })
+    .optional(),
+  speedRamp: z
+    .object({
+      enabled: z.boolean(),
+      preset: z.enum(['none', 'montage', 'hero-slowmo', 'bullet-time', 'flash-whip', 'custom']),
+      points: z
+        .array(
+          z.object({
+            x: z.number().min(0).max(1),
+            speed: z.number().min(0.1).max(8),
+          }),
+        )
+        .min(2)
+        .max(12),
+      curveTension: z.number().min(0).max(1),
+      shutterAngle: z.number().min(0).max(360),
+      preservePitch: z.boolean(),
+    })
+    .optional(),
+  audioPro: z
+    .object({
+      bpm: z.number().min(0).max(300),
+      confidence: z.number().min(0).max(1),
+      beats: z.array(z.number().nonnegative()).max(4000),
+      bars: z.array(z.number().nonnegative()).max(2000),
+      onsets: z.array(z.number().nonnegative()).max(6000),
+      snapToBeats: z.boolean(),
+      beatDensity: z.enum(['bars', 'beats', 'all']),
+      ducking: z.object({
+        enabled: z.boolean(),
+        thresholdDb: z.number().min(-48).max(-3),
+        reductionDb: z.number().min(-30).max(0),
+        attackMs: z.number().min(5).max(500),
+        releaseMs: z.number().min(40).max(2000),
+        useTranscript: z.boolean(),
+      }),
+    })
+    .optional(),
+  colorGrade: z
+    .object({
+      enabled: z.boolean(),
+      preset: z.enum(['none', 'kodak-500t', 'fuji-2383', 'bleach-bypass', 'gold-chrome', 'noir-tri-x']),
+      lutIntensity: z.number().min(0).max(1),
+      customLutId: z.string().optional(),
+      customLutName: z.string().optional(),
+      exposure: z.number().min(-2).max(2),
+      contrast: z.number().min(-0.5).max(0.5),
+      saturation: z.number().min(-1).max(1),
+      temperature: z.number().min(-1).max(1),
+      halation: z.number().min(0).max(1),
+      halationThreshold: z.number().min(0.4).max(0.99),
+      bloom: z.number().min(0).max(1),
+      bloomThreshold: z.number().min(0.4).max(0.99),
+      grain: z.number().min(0).max(1),
+      vignette: z.number().min(0).max(1),
+    })
+    .optional(),
 })
 export function readEdit(json: string, d: number) {
   const e = projectSchema.parse(JSON.parse(json))

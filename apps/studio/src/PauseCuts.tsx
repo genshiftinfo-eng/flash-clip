@@ -4,12 +4,12 @@ import { audibleRanges } from '../../../packages/ai/local'
 import { time } from '../../../packages/shared/model'
 import { Slider, type Controls } from './common'
 
-export function PauseCuts({ c }: { c: Controls }) {
+export function PauseCuts({ c, defaultOpen = false }: { c: Controls; defaultOpen?: boolean }) {
   const {
     asset: { info },
     e: { range, clips },
   } = c
-  const [open, toggle] = useState(false),
+  const [open, toggle] = useState(defaultOpen),
     [threshold, level] = useState(8),
     [pause, gap] = useState(0.6)
   if (!info.audio || !info.peaks.length) return null

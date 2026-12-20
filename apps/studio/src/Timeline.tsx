@@ -12,8 +12,10 @@ import {
   Brackets,
   PanelLeftClose,
   PanelRightClose,
+  Magnet,
 } from 'lucide-react'
 import { clamp, time } from '../../../packages/shared/model'
+import { getBeatTargets, snapTimeToBeats } from '../../../packages/media-core/audioPro'
 import { Icon, Slider, type Controls } from './common'
 
 function Wave({ peaks, width }: { peaks: number[]; width: number }) {
@@ -75,29 +77,41 @@ export function Timeline(c: Props) {
     [0.05, 0.1, 0.2, 0.5, 1, 2, 3, 5, 10, 15, 20, 30, 60, 90, 120, 300, 600, 1200, 1800, 3600, 7200].find(
       (v) => (v / d) * width >= 72,
     ) || d / 8
-  const rectTime = (ev: PointerEvent) => {
+  const snapThresholdSec = clamp((10 / Math.max(120, width)) * d, 0.04, 0.22)
+  const rectTime = (ev: PointerEvent, allowSnap = false) => {
     const box = el.current!.getBoundingClientRect()
-    return clamp(Math.round(((ev.clientX - box.left) / box.width) * d * fps) / fps, 0, d)
+    const raw = clamp(Math.round(((ev.clientX - box.left) / box.width) * d * fps) / fps, 0, d)
+    if (allowSnap && !ev.altKey && e.audioPro?.snapToBeats) {
+      const snapped = snapTimeToBeats(raw, e.audioPro, snapThresholdSec)
+      if (snapped.snapped) return clamp(snapped.time, 0, d)
+    }
+    return raw
   }
   function startDrag(ev: PointerEvent, mode: string) {
     ev.preventDefault()
     ev.stopPropagation()
     el.current!.setPointerCapture(ev.pointerId)
-    initial.current = { x: rectTime(ev), start, end }
+    const clicked = rectTime(ev, mode === 'seek')
+    initial.current = { x: clicked, start, end }
     dragging(mode)
-    if (mode === 'seek') seek(rectTime(ev))
+    if (mode === 'seek') seek(clicked)
   }
   function move(ev: PointerEvent) {
     if (!drag) return
-    const n = rectTime(ev),
+    const n = rectTime(ev, true),
       first = initial.current
     if (drag === 'seek') return seek(n)
     let r = { start, end }
     if (drag === 'start') r.start = clamp(n, 0, Math.max(0, end - 1 / fps))
     if (drag === 'end') r.end = clamp(n, Math.min(start + 1 / fps, d), d)
     if (drag === 'slide') {
-      const delta = clamp(n - first.x, -first.start, d - first.end)
-      r = { start: first.start + delta, end: first.end + delta }
+      const delta = clamp(rectTime(ev, false) - first.x, -first.start, d - first.end)
+      let nextStart = first.start + delta
+      if (!ev.altKey && e.audioPro?.snapToBeats) {
+        const snapped = snapTimeToBeats(nextStart, e.audioPro, snapThresholdSec)
+        if (snapped.snapped) nextStart = clamp(snapped.time, 0, d - (first.end - first.start))
+      }
+      r = { start: nextStart, end: nextStart + (first.end - first.start) }
     }
     seek(drag === 'end' ? r.end : r.start)
     set({ range: r }, true)
@@ -133,6 +147,27 @@ export function Timeline(c: Props) {
           <PanelRightClose />
           Set out
         </button>
+        {e.audioPro && e.audioPro.beats.length > 0 && (
+          <>
+            <i />
+            <button
+              className={'beat-snap-toggle' + (e.audioPro.snapToBeats ? ' on' : '')}
+              aria-pressed={e.audioPro.snapToBeats}
+              title="Toggle magnetic beat snapping (hold Alt while dragging to bypass)"
+              onClick={() =>
+                set({
+                  audioPro: {
+                    ...e.audioPro!,
+                    snapToBeats: !e.audioPro!.snapToBeats,
+                  },
+                })
+              }
+            >
+              <Magnet />
+              {Math.round(e.audioPro.bpm)} BPM
+            </button>
+          </>
+        )}
         <div className="spacer" />
         <Icon label="Select entire video" onClick={() => set({ range: { start: 0, end: d } })}>
           <Brackets />
@@ -178,6 +213,19 @@ export function Timeline(c: Props) {
                   {tick < 1 ? time(n).slice(3, -2) : time(n, false)}
                 </span>
               ))}
+              {e.audioPro &&
+                e.audioPro.beats.length > 0 &&
+                getBeatTargets(e.audioPro).map((bt) => {
+                  const isBar = e.audioPro!.bars.some((b) => Math.abs(b - bt) < 0.02)
+                  return (
+                    <i
+                      key={bt}
+                      className={'beat-mark' + (isBar ? ' bar' : '')}
+                      style={{ left: pct(bt) }}
+                      aria-hidden="true"
+                    />
+                  )
+                })}
             </div>
             <div className="strip">
               {Array.from({ length: count }, (_, i) => (

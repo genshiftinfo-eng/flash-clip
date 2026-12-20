@@ -1,8 +1,18 @@
 import { StyleGallery } from './StyleGallery'
+import { KineticPanel } from './KineticPanel'
 import { localHighlights } from '../../../packages/ai/local'
 import { useState, useRef } from 'react'
 import { Plus, FileUp, Trash2, AudioLines, Sparkles, Check, ChevronRight } from 'lucide-react'
-import { active, asSubtitle, subtitles, splitWords } from '../../../packages/caption-engine'
+import {
+  active,
+  asSubtitle,
+  exportSubtitlesUniversal,
+  parseSubtitlesUniversal,
+  phrase,
+  subtitles,
+  splitWords,
+  type SubtitleExportFormat,
+} from '../../../packages/caption-engine'
 import {
   analyze,
   align,
@@ -85,15 +95,19 @@ function ProviderFields({
     </>
   )
 }
-type Props = { c: Controls; work: Work; file: () => Promise<Blob> }
-export function Captions({ c, work, file }: Props) {
+type Props = { c: Controls; work: Work; file: () => Promise<Blob>; autoOpenKinetic?: boolean }
+export function Captions({ c, work, file, autoOpenKinetic = false }: Props) {
   const { e, set, t, asset, seek } = c
   const [tab, choose] = useState(
-      asset.id === 'sample' && e.words.length && location.hash === '#captions'
-        ? 'Style'
-        : e.words.length
-          ? 'Words'
-          : 'Create',
+      autoOpenKinetic
+        ? 'Kinetic'
+        : asset.id === 'sample' && e.words.length && location.hash === '#captions'
+          ? 'Style'
+          : e.kinetic && e.kinetic.preset !== 'none'
+            ? 'Kinetic'
+            : e.words.length
+              ? 'Words'
+              : 'Create',
     ),
     [text, write] = useState(''),
     [index, edit] = useState(-1)
@@ -138,7 +152,7 @@ export function Captions({ c, work, file }: Props) {
         </button>
       </div>
       <div className="tabs">
-        {['Create', 'Words', 'Style'].map((x) => (
+        {['Create', 'Words', 'Kinetic', 'Style'].map((x) => (
           <button
             aria-pressed={x === tab}
             className={x === tab ? 'on' : ''}
@@ -186,21 +200,23 @@ export function Captions({ c, work, file }: Props) {
             type="file"
             hidden
             ref={input}
-            accept=".vtt,.srt"
+            accept=".vtt,.srt,.ass,.ssa,.sbv,.lrc"
             onChange={async (ev) => {
               const f = ev.target.files?.[0]
               ev.target.value = ''
               if (f)
                 try {
-                  useWords(subtitles(await f.text(), asset.info.duration))
+                  const parsed = parseSubtitlesUniversal(await f.text(), asset.info.duration, subtitles)
+                  useWords(parsed.words)
+                  c.toast(`Imported ${parsed.words.length} timed words (${parsed.detectedFormat.toUpperCase()}).`)
                 } catch {
-                  c.toast('Choose timed SRT or VTT subtitles that match the source.')
+                  c.toast('Choose timed SRT, VTT, ASS, SBV, or LRC subtitles that match the source.')
                 }
             }}
           />
           <button className="wide secondary" onClick={() => input.current?.click()}>
             <FileUp />
-            Import SRT or VTT
+            Import SRT, VTT, or ASS
           </button>
           <textarea
             placeholder="Type captions for this selection"
@@ -351,25 +367,26 @@ export function Captions({ c, work, file }: Props) {
                 change={group}
               />
             </div>
-            <div className="row">
-              {['SRT', 'VTT'].map((x) => (
+            <div className="row subtitle-export-row">
+              {(['SRT', 'VTT', 'ASS', 'LRC'] as const).map((x) => (
                 <button
                   key={x}
                   className="wide secondary"
                   disabled={!words.some((w) => w.start < e.range.end && w.end > e.range.start)}
-                  onClick={() =>
-                    download(
-                      new Blob([
-                        asSubtitle(
-                          words,
-                          e.range,
-                          x === 'VTT',
-                          grouped === 'Words' ? 1 : (e.phraseLength ?? 4),
-                        ),
-                      ]),
-                      basename(asset.name) + '.' + x.toLowerCase(),
-                    )
-                  }
+                  onClick={() => {
+                    const len = grouped === 'Words' ? 1 : (e.phraseLength ?? 4)
+                    const content =
+                      x === 'SRT' || x === 'VTT'
+                        ? asSubtitle(words, e.range, x === 'VTT', len)
+                        : exportSubtitlesUniversal(
+                            words,
+                            e.range,
+                            x.toLowerCase() as SubtitleExportFormat,
+                            phrase,
+                            len,
+                          )
+                    download(new Blob([content]), basename(asset.name) + '.' + x.toLowerCase())
+                  }}
                 >
                   {x}
                 </button>
@@ -389,6 +406,7 @@ export function Captions({ c, work, file }: Props) {
             </button>
           </>
         ))}
+      {tab === 'Kinetic' && <KineticPanel c={c} />}
       {tab === 'Style' && <StyleGallery c={c} />}
     </>
   )

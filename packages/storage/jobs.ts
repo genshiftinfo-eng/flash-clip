@@ -3,7 +3,10 @@ import { data, read, remove, type Job, type Plan } from './index'
 import { basename, safeName, type Project, type Render } from '../shared/model'
 import { render, type Progress } from '../media-core/client'
 
-export type ExportSettings = Pick<Render, 'quality' | 'format' | 'resolution'> & {
+export type ExportSettings = Pick<
+  Render,
+  'quality' | 'format' | 'resolution' | 'fps' | 'bitrateMbps' | 'codec' | 'alpha' | 'alphaOverlayOnly' | 'hardwareAcceleration'
+> & {
   scope: 'Selection' | 'All clips' | 'Entire video' | 'Joined clips'
 }
 
@@ -94,8 +97,16 @@ export async function exportJobs(
       plan = { ...settings, edit, joined }
       const now = Date.now()
       jobs = ranges.map((range, i) => {
-        const ext = settings.format === 'Copy' ? 'mp4' : settings.format.toLowerCase()
-        const suffix = joined ? ' - sequence' : 'name' in range ? ' - ' + (i + 1) + ' ' + range.name : ''
+        const ext =
+          settings.format === 'Copy'
+            ? 'mp4'
+            : settings.format === 'WebMAlpha'
+              ? 'webm'
+              : settings.format.toLowerCase()
+        const tag = settings.format === 'WebMAlpha' ? ' - alpha' : ''
+        const suffix = joined
+          ? ' - sequence' + tag
+          : ('name' in range ? ' - ' + (i + 1) + ' ' + range.name : '') + tag
         const name = safeName(basename(asset.name).slice(0, 95) + suffix) + '.' + ext
         return {
           id: crypto.randomUUID(),

@@ -5,11 +5,45 @@ export const fonts: Record<string, string> = {
   Mono: '100 800',
   Playfair: '400 900',
   Condensed: '800',
+  BebasNeue: '400',
+  Oswald: '700',
+  Syne: '800',
+  SpaceGrotesk: '700',
+  PlusJakarta: '800',
+  DMSerif: '400',
   Nastaliq: '400 700',
   Bengali: '100 900',
   Devanagari: '100 900',
 }
+export const STUDIO_FONTS = [
+  { id: '', label: 'Style default', category: 'Auto' },
+  { id: 'BebasNeue', label: 'Bebas Neue', category: 'Poster' },
+  { id: 'Oswald', label: 'Oswald', category: 'Broadcast' },
+  { id: 'Syne', label: 'Syne', category: 'Editorial' },
+  { id: 'SpaceGrotesk', label: 'Space Grotesk', category: 'Geometric' },
+  { id: 'PlusJakarta', label: 'Plus Jakarta Sans', category: 'Modern' },
+  { id: 'DMSerif', label: 'DM Serif Display', category: 'Cinema' },
+  { id: 'Playfair', label: 'Playfair Display', category: 'Serif' },
+  { id: 'Condensed', label: 'Barlow Condensed', category: 'Impact' },
+  { id: 'Inter', label: 'Inter', category: 'Studio' },
+  { id: 'Mono', label: 'JetBrains Mono', category: 'Monospace' },
+  { id: 'Nastaliq', label: 'Noto Nastaliq', category: 'Urdu' },
+] as const
 import { motion, signature } from './motion'
+import { renderKineticPhrase } from './kinetic'
+export {
+  DEFAULT_KINETIC,
+  KINETIC_PRESETS,
+  KINETIC_SWATCHES,
+  createKineticPreset,
+  evaluateKineticWord,
+  exportSubtitlesUniversal,
+  parseSubtitlesUniversal,
+  renderKineticPhrase,
+  springResponse,
+  type KineticPresetMeta,
+  type SubtitleExportFormat,
+} from './kinetic'
 const families = [
   ['Studio', 'Inter', 800, 0, 1],
   ['Dispatch', 'Mono', 600, 1, 0.83],
@@ -129,12 +163,21 @@ export function active(words: Word[], t: number) {
   }
   return l && words[l - 1].end > t ? l - 1 : -1
 }
-function paint(ctx: Context, texts: string[], index: number, t: number, id: number, size: number, y: number) {
+function paint(
+  ctx: Context,
+  texts: string[],
+  index: number,
+  t: number,
+  id: number,
+  size: number,
+  y: number,
+  fontOverride?: string,
+) {
   const p = presets[id] ?? presets[0],
     w = ctx.canvas.width,
     h = ctx.canvas.height
   const rtl = texts.some((x) => /[\u0600-\u08ff]/.test(x))
-  const name = rtl ? 'Nastaliq' : p.font
+  const name = rtl ? 'Nastaliq' : fontOverride ? `"${fontOverride}"` : p.font
   const px = Math.min(h * 0.072, w * 0.093) * p.scale * size
   ctx.save()
   ctx.font = p.weight + ' ' + px + 'px ' + name + ', Inter, Nastaliq, Bengali, Devanagari, sans-serif'
@@ -178,8 +221,9 @@ function paint(ctx: Context, texts: string[], index: number, t: number, id: numb
   ctx.restore()
 }
 export function overlay(ctx: Context, e: Edit, t: number) {
+  const fontOverride = e.captionFont || e.customFont?.name || undefined
   if (e.title.trim() && t >= e.range.start && t < e.range.start + e.titleUntil)
-    paint(ctx, [e.title], 0, 1, 10, 1.18, 19)
+    paint(ctx, [e.title], 0, 1, 10, 1.18, 19, fontOverride)
   if (!e.captions) return
   const i = active(e.words, t)
   if (i < 0) return
@@ -188,18 +232,34 @@ export function overlay(ctx: Context, e: Edit, t: number) {
   const texts = e.words.slice(first, end).map((w) => w.text)
   const word = e.words[i]
   const elapsed = t - word.start
+  const progress = clamp(elapsed / Math.max(0.001, word.end - word.start), 0, 1)
+  if (e.kinetic && e.kinetic.preset !== 'none') {
+    renderKineticPhrase(
+      ctx,
+      texts,
+      i - first,
+      elapsed,
+      progress,
+      e.kinetic,
+      e.size,
+      e.position,
+      fontOverride,
+    )
+    return
+  }
   if (e.style >= classic.length)
     motion(
       ctx,
       texts,
       i - first,
       elapsed,
-      clamp(elapsed / Math.max(0.001, word.end - word.start), 0, 1),
+      progress,
       e.style - classic.length,
       e.size,
       e.position,
+      fontOverride,
     )
-  else paint(ctx, texts, i - first, elapsed, e.style, e.size, e.position)
+  else paint(ctx, texts, i - first, elapsed, e.style, e.size, e.position, fontOverride)
 }
 
 // Start a fresh line at the trim point, after a sentence, or after a long pause.

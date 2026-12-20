@@ -36,6 +36,7 @@ export function motion(
   id: number,
   size: number,
   position: number,
+  fontOverride?: string,
 ) {
   const spec = signature[id]
   if (!spec || !texts.length) return
@@ -56,7 +57,15 @@ export function motion(
   const rows = (stacked ? [texts.slice(0, split), texts.slice(split)] : [texts]).map((row, r) => {
     const kicker = r === 0 && stacked && (id === 1 || id === 11)
     const serif = id === 5 && r === 1
-    const face = rtl ? 'Nastaliq' : kicker ? 'Mono' : serif ? 'Playfair' : spec.font
+    const face = rtl
+      ? 'Nastaliq'
+      : fontOverride
+        ? `"${fontOverride}"`
+        : kicker
+          ? 'Mono'
+          : serif
+            ? 'Playfair'
+            : spec.font
     const weight = rtl ? 650 : kicker ? 550 : serif ? 800 : spec.weight
     const letters = row.map((s) => (spec.upper || kicker ? s.toUpperCase() : s))
     const em = px * (kicker ? 0.56 : 1)

@@ -1,5 +1,6 @@
 import {
   ALL_FORMATS,
+  AudioSample,
   AudioSampleSink,
   VideoSampleSink,
   BlobSource,
@@ -19,15 +20,28 @@ import {
   WavOutputFormat,
   WebMOutputFormat,
   canEncodeAudio,
+  type ConversionAudioOptions,
   type ConversionVideoOptions,
   type InputAudioTrack,
 } from 'mediabunny'
 import { loadLayer, type OverlayVideo } from './layer'
 import { registerAacEncoder } from '@mediabunny/aac-encoder'
 import { clamp, dimensions, place, validMediaUrl, type Info, type Render } from '../shared/model'
-import { directory, store } from '../storage'
+import { directory, read, store } from '../storage'
 import { sequence } from './sequence'
 import { fonts, overlay } from '../caption-engine'
+import { loadStoredCustomFont } from '../caption-engine/customFonts'
+import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
+import { buildTimeRemapLUT, isSpeedRampActive } from './speedRamp'
+import { exportSpeedRamped } from './speedRampExport'
+import {
+  applySidechainDuckingToPcm,
+  computeDuckingEnvelope,
+  detectBeatsFromMonoPcm,
+  type BeatDetectionResult,
+} from './audioPro'
+import { WebGL2Compositor } from './compositor'
+import { generatePresetLut3D, isColorGradeActive, loadStoredCubeLut } from './colorStudio'
 
 const report = (status: string, fraction?: number) => postMessage({ status, fraction })
 const inputFor = (blob: Blob) =>
@@ -159,53 +173,114 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
     asset: { info },
   } = c
   const audio = pcm || format === 'WAV' || format === 'M4A',
-    webm = format === 'WebM',
+    isAlpha = format === 'WebMAlpha' || Boolean(c.alpha),
+    webm = format === 'WebM' || format === 'WebMAlpha',
     copy = format === 'Copy'
   const input = inputFor(file)
   let layer: OverlayVideo | undefined
+  let glComp: WebGL2Compositor | null = null
   try {
     if (e.layer && !copy && !audio) layer = await loadLayer(e.layer)
     const hasAudio = !!(await input.getPrimaryAudioTrack())
     if (audio && !hasAudio) throw Error('This file has no audio.')
     if (hasAudio && !copy && !webm && !pcm && format !== 'WAV') await ensureAudio()
-    if (!copy && !audio && (e.title || (e.captions && e.words.length)))
+    if (!copy && !audio && (e.title || (e.captions && e.words.length))) {
       await Promise.all(
         Object.entries(fonts).map(async ([name, weight]) => {
           const face = new FontFace(name, 'url(/runtime/' + name + '.woff2)', { weight })
           scope.fonts.add(await face.load())
         }),
       )
+      if (e.kinetic?.customFontId && e.kinetic.customFontName) {
+        await loadStoredCustomFont(e.kinetic.customFontId, e.kinetic.customFontName, read, scope.fonts)
+      }
+      if (e.customFont?.id && e.customFont.name) {
+        await loadStoredCustomFont(e.customFont.id, e.customFont.name, read, scope.fonts)
+      }
+    }
     if (c.joined && !pcm) {
       const dest = await targetFor(id)
       await sequence(input, c, dest.target, report, layer)
       return await dest.result()
     }
+    if (!pcm && !audio && !copy && isSpeedRampActive(e.speedRamp)) {
+      const dest = await targetFor(id)
+      await exportSpeedRamped(input, c, dest.target, report, layer)
+      return await dest.result()
+    }
+    const { w, h } = dimensions(info, e.frame, c.resolution)
+    const targetFps = c.fps && c.fps > 0 ? c.fps : undefined
+    const effectiveFps = targetFps || info.fps || 30
+    const gradeActive = !copy && !audio && isColorGradeActive(e.colorGrade)
     const draw =
       !copy &&
       !audio &&
-      (!!layer ||
+      (isAlpha ||
+        gradeActive ||
+        !!layer ||
         !!e.title ||
         (e.captions && e.words.length > 0) ||
         e.frame.ratio !== 'Source' ||
         e.frame.zoom !== 1 ||
         c.resolution !== 0)
-    let video: ConversionVideoOptions = audio
-      ? { discard: true }
-      : copy
-        ? {}
-        : {
-            codec: webm ? 'vp9' : 'avc',
-            forceTranscode: true,
-            quality:
-              quality === 'High'
-                ? QUALITY_HIGH
-                : quality === 'Very high'
-                  ? QUALITY_VERY_HIGH
-                  : QUALITY_MEDIUM,
-          }
+
+    let video: ConversionVideoOptions
+    if (audio) {
+      video = { discard: true }
+    } else if (copy) {
+      video = {}
+    } else {
+      const targetMbps = c.bitrateMbps || recommendedBitrateMbps(w, h, effectiveFps, quality)
+      const probe = await probeEncoderSupport({
+        format,
+        width: w,
+        height: h,
+        fps: effectiveFps,
+        bitrateMbps: targetMbps,
+        preferredCodec: c.codec,
+        alpha: isAlpha,
+      })
+      const qualityValue =
+        quality === 'High'
+          ? QUALITY_HIGH
+          : quality === 'Very high'
+            ? QUALITY_VERY_HIGH
+            : QUALITY_MEDIUM
+      video = {
+        codec: isAlpha ? 'vp9' : probe.codec,
+        forceTranscode: true,
+        ...(c.bitrateMbps
+          ? { bitrate: Math.round(clamp(c.bitrateMbps, 1, 80) * 1_000_000) }
+          : { quality: qualityValue }),
+        ...(targetFps ? { frameRate: targetFps } : {}),
+        ...(isAlpha ? { alpha: 'keep' as const } : {}),
+        hardwareAcceleration: c.hardwareAcceleration || probe.accelerationMode,
+      }
+    }
     if (draw) {
-      const { w, h } = dimensions(info, e.frame, c.resolution)
-      const ctx = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!
+      const ctx = new OffscreenCanvas(w, h).getContext('2d', { alpha: isAlpha })!
+      const overlayOnly = isAlpha && Boolean(c.alphaOverlayOnly)
+      let glCanvas: OffscreenCanvas | null = null
+      let stageCanvas: OffscreenCanvas | null = null
+      let stageCtx: OffscreenCanvasRenderingContext2D | null = null
+      if (gradeActive && !overlayOnly && e.colorGrade) {
+        glCanvas = new OffscreenCanvas(w, h)
+        glComp = WebGL2Compositor.create(glCanvas)
+        if (glComp) {
+          stageCanvas = new OffscreenCanvas(w, h)
+          stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
+          if (e.colorGrade.customLutId) {
+            const lut = await loadStoredCubeLut(
+              e.colorGrade.customLutId,
+              e.colorGrade.customLutName || 'Custom LUT',
+              read,
+            )
+            if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
+          } else if (e.colorGrade.preset !== 'none') {
+            glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+          }
+        }
+      }
       video = {
         ...video,
         processedWidth: w,
@@ -213,9 +288,37 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
         async process(sample) {
           const t = sample.timestamp + e.range.start
           const { x, y, dw, dh } = place(info, e.frame, t, w, h)
-          ctx.fillStyle = 'black'
-          ctx.fillRect(0, 0, w, h)
-          sample.draw(ctx, x, y, dw, dh)
+          if (glComp && glCanvas && stageCanvas && stageCtx && !overlayOnly && e.colorGrade) {
+            if (isAlpha) {
+              stageCtx.clearRect(0, 0, w, h)
+              ctx.clearRect(0, 0, w, h)
+            } else {
+              stageCtx.fillStyle = 'black'
+              stageCtx.fillRect(0, 0, w, h)
+              ctx.fillStyle = 'black'
+              ctx.fillRect(0, 0, w, h)
+            }
+            sample.draw(stageCtx, x, y, dw, dh)
+            const rendered = glComp.renderFrame(stageCanvas, {
+              boxX: 0,
+              boxY: 0,
+              boxW: 1,
+              boxH: 1,
+              alphaCheckerboard: false,
+              overlayOnly: false,
+              colorGrade: e.colorGrade,
+              splitWipe: -1,
+              timeSec: t,
+            })
+            ctx.drawImage(rendered ? glCanvas : stageCanvas, 0, 0)
+          } else if (isAlpha) {
+            ctx.clearRect(0, 0, w, h)
+            if (!overlayOnly) sample.draw(ctx, x, y, dw, dh)
+          } else {
+            ctx.fillStyle = 'black'
+            ctx.fillRect(0, 0, w, h)
+            sample.draw(ctx, x, y, dw, dh)
+          }
           await layer?.draw(ctx, t)
           overlay(ctx, e, t)
           return ctx.canvas
@@ -232,19 +335,55 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
           : new Mp4OutputFormat({ fastStart: false }),
     })
     const useAudio = audio || (!e.muted && hasAudio)
+    const duckingOn = Boolean(!pcm && !copy && useAudio && e.audioPro?.ducking?.enabled)
+    const duckEnvelope = duckingOn
+      ? computeDuckingEnvelope(info.peaks, info.duration, e.audioPro!.ducking, e.words)
+      : null
+    let audioOptions: ConversionAudioOptions
+    if (!useAudio) {
+      audioOptions = { discard: true }
+    } else if (copy) {
+      audioOptions = {}
+    } else if (pcm) {
+      audioOptions = { codec: 'pcm-s16', numberOfChannels: 1, sampleRate: 16000 }
+    } else {
+      audioOptions = {
+        codec: format === 'WAV' ? 'pcm-s16' : webm ? 'opus' : 'aac',
+        forceTranscode: true,
+        ...(duckEnvelope
+          ? {
+              process(sample: AudioSample) {
+                const channels = sample.numberOfChannels
+                const frames = sample.numberOfFrames
+                const interleaved = new Float32Array(channels * frames)
+                sample.copyTo(interleaved, { format: 'f32', planeIndex: 0 })
+                const ducked = applySidechainDuckingToPcm(
+                  interleaved,
+                  channels,
+                  sample.sampleRate,
+                  sample.timestamp + e.range.start,
+                  info.duration,
+                  duckEnvelope,
+                )
+                return new AudioSample({
+                  data: ducked,
+                  format: 'f32',
+                  numberOfChannels: channels,
+                  sampleRate: sample.sampleRate,
+                  timestamp: sample.timestamp,
+                })
+              },
+            }
+          : {}),
+      }
+    }
     const conversion = await Conversion.init({
       input,
       output,
       video,
       tracks: 'primary',
       tags: {},
-      audio: !useAudio
-        ? { discard: true }
-        : copy
-          ? {}
-          : pcm
-            ? { codec: 'pcm-s16', numberOfChannels: 1, sampleRate: 16000 }
-            : { codec: format === 'WAV' ? 'pcm-s16' : webm ? 'opus' : 'aac', forceTranscode: true },
+      audio: audioOptions,
       trim: e.range,
       copy: copy ? { mode: 'forced', shiftTolerance: Infinity } : false,
     })
@@ -252,14 +391,18 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
       throw Error(
         copy
           ? 'Cannot copy these tracks into MP4. Try precise MP4 or WebM.'
-          : 'The selected encoder is unavailable. Try another format.',
+          : isAlpha
+            ? 'Transparent VP9 Alpha encoding is unavailable on this browser.'
+            : 'The selected encoder is unavailable. Try another format or codec.',
       )
     }
+    const label = format === 'WebMAlpha' ? 'WebM Alpha' : format
     conversion.onProgress = (fraction) =>
-      report(pcm ? 'Preparing audio' : copy ? 'Copying streams' : 'Rendering ' + format, fraction)
+      report(pcm ? 'Preparing audio' : copy ? 'Copying streams' : 'Rendering ' + label, fraction)
     await conversion.execute()
     return await dest.result()
   } finally {
+    glComp?.dispose()
     await layer?.dispose()
     input.dispose()
   }
@@ -423,6 +566,68 @@ self.onmessage = async ({
       }
       return
     }
+    if (op === 'beats') {
+      const input = inputFor(file)
+      try {
+        report('Decoding audio for beat tracking', 0.05)
+        const a = await input.getPrimaryAudioTrack()
+        if (!a || !(await a.canDecode())) {
+          const empty: BeatDetectionResult = { bpm: 0, confidence: 0, beats: [], bars: [], onsets: [] }
+          postMessage({ result: empty })
+          return
+        }
+        const d = (await input.getDurationFromMetadata()) || (await input.computeDuration())
+        const sink = new AudioSampleSink(a)
+        const chunks: Float32Array[] = []
+        let total = 0
+        let sampleRate = 48000
+        let stride = 1
+        let last = 0
+        for await (const s of sink.samples()) {
+          try {
+            sampleRate = s.sampleRate
+            stride = sampleRate > 26000 ? Math.max(2, Math.floor(sampleRate / 22050)) : 1
+            const raw = new Float32Array(s.numberOfFrames)
+            s.copyTo(raw, { planeIndex: 0, format: 'f32-planar' })
+            if (stride === 1) {
+              chunks.push(raw)
+              total += raw.length
+            } else {
+              const outLen = Math.floor(raw.length / stride)
+              const dec = new Float32Array(outLen)
+              for (let i = 0; i < outLen; i++) {
+                let sum = 0
+                const base = i * stride
+                for (let k = 0; k < stride; k++) sum += raw[base + k]
+                dec[i] = sum / stride
+              }
+              chunks.push(dec)
+              total += outLen
+            }
+            if (d > 0 && s.timestamp > last + d / 20) {
+              last = s.timestamp
+              report('Decoding audio for beat tracking', clamp((last / d) * 0.78, 0.05, 0.78))
+            }
+          } finally {
+            s.close()
+          }
+        }
+        report('Tracking beats & tempo', 0.86)
+        const mono = new Float32Array(total)
+        let offset = 0
+        for (const chunk of chunks) {
+          mono.set(chunk, offset)
+          offset += chunk.length
+        }
+        const effectiveRate = sampleRate / stride
+        const result = detectBeatsFromMonoPcm(mono, effectiveRate, d || total / effectiveRate)
+        report('Beats ready', 1)
+        postMessage({ result })
+      } finally {
+        input.dispose()
+      }
+      return
+    }
     let result: Info | Blob
     if (op === 'inspect') result = await inspect(file)
     else if (op === 'hls') result = await hls(url, id)
@@ -436,27 +641,32 @@ self.onmessage = async ({
         if (
           config.joined ||
           config.format === 'Copy' ||
+          config.format === 'WebMAlpha' ||
+          config.alpha ||
+          isSpeedRampActive(e.speedRamp) ||
+          Boolean(e.audioPro?.ducking?.enabled) ||
           (!audio &&
-            (e.layer ||
+            (isColorGradeActive(e.colorGrade) ||
+              e.layer ||
               e.title ||
               (e.captions && e.words.length) ||
               e.frame.ratio !== 'Source' ||
               config.resolution ||
+              config.fps ||
               e.frame.zoom !== 1))
         )
           throw err
         result = await fallback(file, config, id)
       }
-      await check(
-        result,
-        audio,
+      const expectedDuration =
         config.format === 'Copy'
           ? undefined
           : config.joined
             ? e.clips.reduce((n, r) => n + r.end - r.start, 0)
-            : e.range.end - e.range.start,
-        config.asset.info.audio && !e.muted,
-      )
+            : !audio && isSpeedRampActive(e.speedRamp)
+              ? buildTimeRemapLUT(e.speedRamp!, e.range.end - e.range.start).outputDuration
+              : e.range.end - e.range.start
+      await check(result, audio, expectedDuration, config.asset.info.audio && !e.muted)
     }
     postMessage({ result })
   } catch (err) {

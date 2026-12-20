@@ -1,7 +1,17 @@
 import { build } from 'esbuild'
-import { mkdirSync, writeFileSync, cpSync, copyFileSync, rmSync, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { downloadZip } from 'client-zip'
+import {
+  mkdirSync,
+  writeFileSync,
+  cpSync,
+  copyFileSync,
+  rmSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import sharp from 'sharp'
 const dir = 'dist/chrome'
 rmSync(dir, { recursive: true, force: true })
@@ -36,8 +46,10 @@ for (const name of ['popup', 'studio']) {
 }
 for (const file of ['popup.css', 'manifest.json']) copyFileSync('apps/extension/' + file, dir + '/' + file)
 copyFileSync('apps/studio/app/studio.css', dir + '/studio.css')
-for (const file of ['sample.json', 'lunar-orbit.mp4', 'lunar.jpg', 'runtime'])
-  cpSync('apps/studio/public/' + file, dir + '/' + file, { recursive: true })
+for (const file of ['sample.json', 'lunar-orbit.mp4', 'lunar.jpg', 'runtime']) {
+  if (existsSync('apps/studio/public/' + file))
+    cpSync('apps/studio/public/' + file, dir + '/' + file, { recursive: true })
+}
 for (const size of [16, 32, 48, 128]) {
   await sharp(
     Buffer.from(
@@ -54,6 +66,21 @@ copyFileSync('documentation/privacy.md', dir + '/PRIVACY.md')
 copyFileSync('documentation/credits.md', dir + '/CREDITS.md')
 const artifact = resolve('dist/flash-clip-chrome.zip')
 rmSync(artifact, { force: true })
-execFileSync('zip', ['-q', '-r', '-3', artifact, '.'], { cwd: dir })
+function* walk(root, current = root) {
+  for (const entry of readdirSync(current, { withFileTypes: true })) {
+    const full = join(current, entry.name)
+    if (entry.isDirectory()) yield* walk(root, full)
+    else if (entry.isFile()) {
+      const st = statSync(full)
+      yield {
+        name: relative(root, full).replaceAll('\\', '/'),
+        lastModified: st.mtime,
+        input: readFileSync(full),
+      }
+    }
+  }
+}
+const zipBuffer = Buffer.from(await downloadZip(walk(dir)).arrayBuffer())
+writeFileSync(artifact, zipBuffer)
 if (existsSync('apps/studio/out')) copyFileSync(artifact, 'apps/studio/out/flash-clip-chrome.zip')
 if (process.argv.includes('--dev')) copyFileSync(artifact, 'apps/studio/public/flash-clip-chrome.zip')

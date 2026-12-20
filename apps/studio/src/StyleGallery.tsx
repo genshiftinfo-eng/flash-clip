@@ -1,14 +1,18 @@
 import { useRef, useState, useEffect, memo } from 'react'
-import { Check, Star, SlidersHorizontal } from 'lucide-react'
-import { overlay, active, presets, splitWords } from '../../../packages/caption-engine'
-import { newEdit } from '../../../packages/shared/model'
-import { Slider, Select, type Controls } from './common'
+import { Check, FileType, Star, SlidersHorizontal, X } from 'lucide-react'
+import { overlay, active, presets, splitWords, STUDIO_FONTS } from '../../../packages/caption-engine'
+import { registerFontBuffer, sanitizeFontFamily } from '../../../packages/caption-engine/customFonts'
+import { store } from '../../../packages/storage'
+import { newEdit, type CustomFontRef } from '../../../packages/shared/model'
+import { Icon, Slider, Select, type Controls } from './common'
 
 const Tile = memo(function Tile({
   id,
   image,
   on,
   favorite,
+  captionFont,
+  customFont,
   save,
   apply,
 }: {
@@ -16,6 +20,8 @@ const Tile = memo(function Tile({
   image: string
   on: boolean
   favorite: boolean
+  captionFont?: string
+  customFont?: CustomFontRef
   save: () => void
   apply: () => void
 }) {
@@ -24,7 +30,14 @@ const Tile = memo(function Tile({
   const preset = presets[id]
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!
-    const sample = { ...newEdit(1.8), style: id, position: 50, size: id >= 60 ? 2.26 : 2.65 }
+    const sample = {
+      ...newEdit(1.8),
+      style: id,
+      position: 50,
+      size: id >= 60 ? 2.26 : 2.65,
+      captionFont,
+      customFont,
+    }
     sample.words = splitWords(preset.font === 'Nastaliq' ? 'خواب کی دنیا' : 'Chase the light', sample.range)
     let stopped = false,
       tick = 0
@@ -43,7 +56,7 @@ const Tile = memo(function Tile({
       stopped = true
       clearInterval(tick)
     }
-  }, [id, hover, preset])
+  }, [id, hover, preset, captionFont, customFont])
   return (
     <div className={'look' + (on ? ' chosen' : '')}>
       <button
@@ -106,6 +119,35 @@ export function StyleGallery({ c }: { c: Controls }) {
   const [filter, choose] = useState('All styles'),
     [stars, update] = useState(favorites)
   const [query, search] = useState('')
+  const fontInput = useRef<HTMLInputElement>(null)
+  const fontOptions: Record<string, string> = Object.fromEntries(
+    STUDIO_FONTS.map((f) => [f.id, f.id ? `${f.label} · ${f.category}` : f.label]),
+  )
+  if (e.customFont) {
+    fontOptions[e.customFont.name] = `${e.customFont.label} · Custom`
+  }
+  const activeFontValue = e.captionFont ?? (e.customFont ? e.customFont.name : '')
+  async function handleCustomFont(file: File) {
+    if (!/\.(ttf|woff2|woff|otf)$/i.test(file.name)) {
+      c.toast('Choose a .ttf, .woff2, .woff, or .otf font file.')
+      return
+    }
+    try {
+      const buffer = await file.arrayBuffer()
+      const id = 'font-' + crypto.randomUUID()
+      const name = sanitizeFontFamily(file.name)
+      await registerFontBuffer(name, buffer, document.fonts)
+      await store(id, file)
+      set({
+        captions: true,
+        captionFont: name,
+        customFont: { id, name, label: file.name },
+      })
+      c.toast(`Applied custom font: ${file.name}`)
+    } catch {
+      c.toast('Could not load this font file. Try a standard .ttf or .woff2 file.')
+    }
+  }
   const ids = presets
     .map((_, i) => i)
     .sort((a, b) => Number(b >= 60) - Number(a >= 60))
@@ -130,7 +172,7 @@ export function StyleGallery({ c }: { c: Controls }) {
     }
   }
   function applyStyle(i: number) {
-    set({ style: i, captions: true })
+    set({ style: i, captions: true, kinetic: undefined })
     const word = e.words.find((w) => w.end > e.range.start && w.start < e.range.end)
     if (word && (active(e.words, t) < 0 || t < e.range.start || t >= e.range.end))
       seek(Math.max(word.start, e.range.start))
@@ -144,9 +186,58 @@ export function StyleGallery({ c }: { c: Controls }) {
             <SlidersHorizontal />
             {presets[e.style]?.name}
           </strong>
-          <button className="mini" onClick={() => set({ size: 1, position: 79, phraseLength: 4 })}>
+          <button
+            className="mini"
+            onClick={() =>
+              set({
+                size: 1,
+                position: 79,
+                phraseLength: 4,
+                captionFont: undefined,
+                customFont: undefined,
+              })
+            }
+          >
             Reset
           </button>
+        </div>
+        <div className="font-picker-row">
+          <span className="font-picker-label">Font family</span>
+          <div className="row font-picker-controls">
+            <Select
+              label="Caption font family"
+              options={fontOptions}
+              value={activeFontValue}
+              change={(v) => set({ captionFont: v || undefined, captions: true })}
+            />
+            <input
+              ref={fontInput}
+              type="file"
+              hidden
+              accept=".ttf,.woff2,.woff,.otf"
+              onChange={(ev) => {
+                const f = ev.target.files?.[0]
+                ev.target.value = ''
+                if (f) void handleCustomFont(f)
+              }}
+            />
+            <Icon label="Upload custom .ttf or .woff2 font" onClick={() => fontInput.current?.click()}>
+              <FileType />
+            </Icon>
+            {e.customFont && (
+              <Icon
+                label="Clear custom font"
+                onClick={() =>
+                  set({
+                    customFont: undefined,
+                    captionFont: e.captionFont === e.customFont?.name ? undefined : e.captionFont,
+                  })
+                }
+              >
+                <X />
+              </Icon>
+            )}
+          </div>
         </div>
         {(
           [
@@ -200,6 +291,8 @@ export function StyleGallery({ c }: { c: Controls }) {
             image={info.thumbs[(id * 5 + 3) % info.thumbs.length]}
             on={e.style === id}
             favorite={stars.includes(id)}
+            captionFont={e.captionFont}
+            customFont={e.customFont}
             save={() => toggle(id)}
             apply={() => applyStyle(id)}
           />

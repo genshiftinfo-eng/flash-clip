@@ -106,7 +106,7 @@ export function Downloads({
           if (done) break
           markup += decoder.decode(value, { stream: true })
           if (markup.length > 4000000)
-            throw Error('Large page. Open it in Chrome and scan with the extension.')
+            throw Error('Page is too large to scan in-browser. Paste a direct media or HLS link instead.')
         }
         markup += decoder.decode()
       } finally {
@@ -115,12 +115,12 @@ export function Downloads({
       const { media } = inspectMarkup(markup, r.url)
       const found = media.filter((m) => !m.subtitle)
       if (!found.length)
-        throw Error('No direct files found. For players loaded by scripts use the extension.')
+        throw Error('No direct media files found on this page. Paste a direct MP4, WebM, or HLS (.m3u8) URL.')
       list(found)
     } catch (e) {
       report(
         e instanceof TypeError
-          ? 'This page could not be read. Scan the open tab with the Chrome extension.'
+          ? 'This page blocked cross-origin reading. Paste a direct media link or import a local file.'
           : e instanceof Error
             ? e.message
             : 'Unable to read page.',
@@ -159,7 +159,7 @@ export function Downloads({
           failures.push(url)
           const issue =
             e instanceof TypeError
-              ? 'Host unavailable or cross-origin access blocked. Try the Chrome extension.'
+              ? 'Host unavailable or cross-origin access blocked. Use a direct CORS-enabled URL or import a local file.'
               : e instanceof Error
                 ? e.message
                 : 'Source unavailable.'
@@ -324,7 +324,7 @@ export function Downloads({
         <div className="empty">
           <ArrowDownToLine />
           <strong>No downloads yet</strong>
-          <p>For pages with embedded players, use the Chrome extension.</p>
+          <p>Paste an authorized direct video, audio, or HLS (.m3u8) link above.</p>
         </div>
       )}
       {completed.map((j) => (

@@ -11,11 +11,11 @@ import {
   Square,
   Link2,
   FileUp,
-  Download,
   ShieldCheck,
 } from 'lucide-react'
 import {
   basename,
+  bytes,
   dimensions,
   readEdit,
   time,
@@ -23,30 +23,52 @@ import {
   type Format,
   type Render,
 } from '../../../packages/shared/model'
+import {
+  EXPORT_PRESETS,
+  estimateOutputBytes,
+  probeEncoderSupport,
+  recommendedBitrateMbps,
+  type EncoderProbeResult,
+  type ExportCodec,
+  type ExportPreset,
+} from '../../../packages/media-core/capabilities'
 import { download } from '../../../packages/storage'
-import { Modal, Select, type Controls } from './common'
+import { Modal, Select, Slider, type Controls } from './common'
 import { extension, type ExportSettings } from './useMedia'
+
 export function ExportDialog({
   c,
   initial,
+  initialPreset,
   submit,
 }: {
   c: Controls
   initial: Format
+  initialPreset?: ExportPreset | null
   submit: (s: ExportSettings) => void
 }) {
-  const [format, set] = useState<Format>(initial),
+  const [format, set] = useState<Format>(initialPreset?.format ?? initial),
     [scope, choose] = useState<ExportSettings['scope']>('Selection')
   const [custom, customize] = useState(false)
-  const [quality, q] = useState<Render['quality']>('High'),
-    [resolution, res] = useState(0)
+  const [quality, q] = useState<Render['quality']>(initialPreset?.quality ?? 'High'),
+    [resolution, res] = useState(initialPreset?.resolution ?? 0),
+    [fps, setFps] = useState<number>(initialPreset?.fps ?? 0),
+    [codec, setCodec] = useState<ExportCodec | 'auto'>(initialPreset?.codec ?? 'auto'),
+    [customBitrate, setCustomBitrate] = useState<boolean>(Boolean(initialPreset?.bitrateMbps)),
+    [bitrateMbps, setBitrateMbps] = useState<number>(initialPreset?.bitrateMbps ?? 16),
+    [alphaOverlayOnly, setAlphaOverlayOnly] = useState<boolean>(initialPreset?.alphaOverlayOnly ?? true),
+    [probe, setProbe] = useState<EncoderProbeResult | null>(null)
   const {
     asset: { info },
     e,
   } = c
   const audio = ['M4A', 'WAV'].includes(format),
     copy = format === 'Copy',
+    isAlpha = format === 'WebMAlpha',
     size = dimensions(info, e.frame, resolution)
+  const effectiveFps = fps || Math.round(info.fps || 30)
+  const autoMbps = recommendedBitrateMbps(size.w, size.h, effectiveFps, quality)
+  const activeMbps = customBitrate ? bitrateMbps : autoMbps
   const ranges =
     scope === 'All clips' || scope === 'Joined clips'
       ? e.clips
@@ -54,17 +76,85 @@ export function ExportDialog({
         ? [{ start: 0, end: info.duration }]
         : [e.range]
   const duration = ranges.reduce((a, b) => a + b.end - b.start, 0)
+  const estBytes =
+    !audio && !copy
+      ? estimateOutputBytes(duration, activeMbps, !e.muted && info.audio)
+      : 0
+
+  useEffect(() => {
+    if (audio || copy) {
+      setProbe(null)
+      return
+    }
+    let alive = true
+    void probeEncoderSupport({
+      format,
+      width: size.w,
+      height: size.h,
+      fps: effectiveFps,
+      bitrateMbps: activeMbps,
+      preferredCodec: codec === 'auto' ? undefined : codec,
+      alpha: isAlpha,
+    }).then((result) => {
+      if (alive) setProbe(result)
+    })
+    return () => {
+      alive = false
+    }
+  }, [audio, copy, format, size.w, size.h, effectiveFps, activeMbps, codec, isAlpha])
+
+  const applyPreset = (p: ExportPreset) => {
+    set(p.format)
+    customize(false)
+    res(p.resolution)
+    q(p.quality)
+    setFps(p.fps)
+    setCodec(p.codec ?? 'auto')
+    if (p.bitrateMbps) {
+      setCustomBitrate(true)
+      setBitrateMbps(p.bitrateMbps)
+    } else {
+      setCustomBitrate(false)
+    }
+    if (p.alphaOverlayOnly !== undefined) setAlphaOverlayOnly(p.alphaOverlayOnly)
+    if (scope === 'Joined clips' && !['MP4', 'WebM', 'WebMAlpha'].includes(p.format)) choose('All clips')
+  }
+
   const formats: Record<string, string> = {
-    MP4: 'MP4 · H.264',
-    WebM: 'WebM · VP9',
+    MP4: 'MP4 · H.264 / HEVC',
+    WebM: 'WebM · VP9 / AV1',
+    WebMAlpha: 'WebM · VP9 Transparent Alpha',
     Copy: 'MP4 · Fast stream copy',
   }
   if (info.audio) {
     formats.M4A = 'M4A · AAC audio'
     formats.WAV = 'WAV · PCM audio'
   }
+  const codecOptions: Record<string, string> =
+    format === 'WebMAlpha'
+      ? { vp9: 'VP9 (Alpha required)' }
+      : format === 'WebM'
+        ? { auto: 'Auto (VP9)', vp9: 'VP9', av1: 'AV1' }
+        : { auto: 'Auto (H.264)', avc: 'H.264 / AVC', hevc: 'H.265 / HEVC', av1: 'AV1' }
+
   return (
     <Modal title="Export" close={() => c.modal(null)}>
+      <div className="export-preset-strip" role="group" aria-label="Quick export presets">
+        {EXPORT_PRESETS.map((p) => {
+          const activePreset =
+            format === p.format && resolution === p.resolution && fps === p.fps
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={'preset-pill' + (activePreset ? ' on' : '')}
+              onClick={() => applyPreset(p)}
+            >
+              {p.label}
+            </button>
+          )
+        })}
+      </div>
       <label>Range</label>
       <Select
         label="Range"
@@ -83,8 +173,11 @@ export function ExportDialog({
         value={format}
         options={formats}
         change={(val) => {
-          if (scope === 'Joined clips' && !['MP4', 'WebM'].includes(val)) choose('All clips')
-          set(val as Format)
+          const next = val as Format
+          if (scope === 'Joined clips' && !['MP4', 'WebM', 'WebMAlpha'].includes(next)) choose('All clips')
+          set(next)
+          if (next === 'WebMAlpha') setCodec('vp9')
+          else setCodec('auto')
         }}
       />
       {!audio && !copy && (
@@ -101,10 +194,10 @@ export function ExportDialog({
                   720: '720p',
                   1080: '1080p',
                   1440: '1440p',
+                  2160: '2160p · 4K UHD',
                   1920: '1920p · Portrait',
-                  3840: '3840p · Portrait',
+                  3840: '3840p · 4K Portrait',
                   custom: 'Custom height',
-                  2160: '2160p',
                 }}
                 change={(v) => {
                   customize(v === 'custom')
@@ -113,12 +206,37 @@ export function ExportDialog({
               />
             </div>
             <div>
+              <label>Frame rate</label>
+              <Select
+                label="Frame rate"
+                value={fps}
+                options={{
+                  0: `Source (${Math.round(info.fps || 30)} fps)`,
+                  24: '24 fps · Cinema',
+                  30: '30 fps',
+                  60: '60 fps · Smooth',
+                }}
+                change={(v) => setFps(+v)}
+              />
+            </div>
+          </div>
+          <div className="trim-fields">
+            <div>
               <label>Quality</label>
               <Select
                 label="Quality"
                 value={quality}
                 options={['Medium', 'High', 'Very high']}
                 change={(s) => q(s as typeof quality)}
+              />
+            </div>
+            <div>
+              <label>Codec</label>
+              <Select
+                label="Codec"
+                value={isAlpha ? 'vp9' : codec}
+                options={codecOptions}
+                change={(v) => setCodec(v as ExportCodec | 'auto')}
               />
             </div>
           </div>
@@ -135,11 +253,63 @@ export function ExportDialog({
               />
             </>
           )}
-          <p>
-            {size.w} × {size.h} · {e.muted || !info.audio ? 'Silent' : 'With audio'}
-            {e.words.length && e.captions ? ' · Captions burned in' : ''}
-            {e.title ? ' · Title included' : ''}
-            {e.layer ? ' · With overlay' : ''}
+          {isAlpha && (
+            <>
+              <label>Transparent layer mode</label>
+              <Select
+                label="Transparent layer mode"
+                value={alphaOverlayOnly ? 'overlay' : 'source'}
+                options={{
+                  overlay: 'Captions, titles & overlays only (Transparent BG)',
+                  source: 'Preserve source video alpha channel',
+                }}
+                change={(v) => setAlphaOverlayOnly(v === 'overlay')}
+              />
+            </>
+          )}
+          <div className="export-bitrate-box">
+            <div className="row">
+              <span>
+                Target bitrate · <b>{activeMbps.toFixed(1)} Mbps</b>
+              </span>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => {
+                  if (!customBitrate) setBitrateMbps(autoMbps)
+                  setCustomBitrate(!customBitrate)
+                }}
+              >
+                {customBitrate ? 'Use Auto' : 'Manual'}
+              </button>
+            </div>
+            {customBitrate && (
+              <Slider
+                label="Target bitrate in Mbps"
+                min={2}
+                max={65}
+                step={0.5}
+                value={bitrateMbps}
+                change={setBitrateMbps}
+              />
+            )}
+          </div>
+          {probe && (
+            <div className="export-probe-bar" role="status">
+              <div className="row">
+                <span className={'probe-dot' + (probe.supported ? ' ok' : '')} aria-hidden="true" />
+                <strong>{probe.accelerationLabel}</strong>
+                <code>{probe.fullCodecString}</code>
+              </div>
+              {probe.fallbackNote && <small>{probe.fallbackNote}</small>}
+            </div>
+          )}
+          <p className="export-spec-line">
+            {size.w} × {size.h} · {effectiveFps} fps · {e.muted || !info.audio ? 'Silent' : 'With audio'}
+            {estBytes > 0 ? ' · Est. ~' + bytes(estBytes) : ''}
+            {e.words.length && e.captions ? ' · Captions' : ''}
+            {e.title ? ' · Title' : ''}
+            {e.layer ? ' · Overlay' : ''}
           </p>
         </>
       )}
@@ -157,11 +327,23 @@ export function ExportDialog({
         </span>
         <b>{time(duration)}</b>
       </div>
-      <p>Processed on this device. Download completed files in Exports.</p>
+      <p>100% local on this device. Zero watermarks. Streamed directly to OPFS.</p>
       <button
         className="primary wide"
         disabled={custom && !copy && !audio && (!Number.isSafeInteger(resolution) || resolution < 2)}
-        onClick={() => submit({ format, scope, resolution, quality })}
+        onClick={() =>
+          submit({
+            format,
+            scope,
+            resolution,
+            quality,
+            ...(fps ? { fps } : {}),
+            ...(customBitrate ? { bitrateMbps } : {}),
+            ...(codec !== 'auto' ? { codec } : {}),
+            ...(isAlpha ? { alpha: true, alphaOverlayOnly } : {}),
+            ...(probe ? { hardwareAcceleration: probe.accelerationMode } : {}),
+          })
+        }
       >
         <ArrowUpFromLine />
         Start export
@@ -174,11 +356,13 @@ export function ImportDialog({
   submit,
   pick,
   record,
+  onSample,
 }: {
   c: Controls
   submit: (url: string) => void
   pick: () => void
   record: () => void
+  onSample?: () => void
 }) {
   const [showYT, yt] = useState(extension && location.hash === '#youtube')
   const [url, change] = useState(''),
@@ -220,6 +404,12 @@ export function ImportDialog({
             <strong>Choose video files</strong>
             <span>or drop them into Studio</span>
           </button>
+          {onSample && (
+            <button type="button" className="wide secondary" onClick={onSample}>
+              <Video />
+              Load sample project (Lunar Orbit)
+            </button>
+          )}
           <label>Direct video or HLS link</label>
           <form
             className="row"
@@ -373,7 +563,7 @@ export function Settings({ c }: { c: Controls }) {
     <Modal title="Project & privacy" close={() => c.modal(null)}>
       <p>
         <ShieldCheck /> Video files and edits live in this browser. The sample resets on reload. Save your
-        edit list before clearing site data or moving between Studio and the extension.
+        edit list before clearing site data or moving between browsers.
       </p>
       <button
         className="wide secondary"
@@ -413,20 +603,6 @@ export function Settings({ c }: { c: Controls }) {
         Edit lists include cuts, caption text and styles. Keep the source video separately. API keys are never
         saved.
       </p>
-      {!extension && (
-        <>
-          <hr />
-          <h3>Flash Clip for Chrome</h3>
-          <p>
-            Extract the ZIP, enable Developer mode in Chrome’s extensions page, then use Load unpacked to
-            select the extracted folder.
-          </p>
-          <a className="wide secondary button" href="/flash-clip-chrome.zip" download>
-            <Download />
-            Download extension
-          </a>
-        </>
-      )}
     </Modal>
   )
 }

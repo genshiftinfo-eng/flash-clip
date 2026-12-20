@@ -31,18 +31,27 @@ export async function sequence(
     edit: e,
     asset: { info },
   } = c
-  const webm = c.format === 'WebM'
-  if (!webm && c.format !== 'MP4') throw Error('Choose MP4 or WebM for a sequence.')
+  const isAlpha = c.format === 'WebMAlpha' || Boolean(c.alpha)
+  const webm = c.format === 'WebM' || c.format === 'WebMAlpha'
+  if (!webm && c.format !== 'MP4') throw Error('Choose MP4, WebM, or WebM Alpha for a sequence.')
   const vt = await input.getPrimaryVideoTrack(),
     at = await input.getPrimaryAudioTrack()
   if (!vt || e.clips.length < 2) throw Error('A sequence needs a video with at least two saved clips.')
   const { w, h } = dimensions(info, e.frame, c.resolution)
   const canvas = new OffscreenCanvas(w, h)
-  const ctx = canvas.getContext('2d', { alpha: false })!
+  const ctx = canvas.getContext('2d', { alpha: isAlpha })!
+  const overlayOnly = isAlpha && Boolean(c.alphaOverlayOnly)
   const video = new CanvasSource(canvas, {
-    codec: webm ? 'vp9' : 'avc',
-    bitrate:
-      c.quality === 'Medium' ? QUALITY_MEDIUM : c.quality === 'High' ? QUALITY_HIGH : QUALITY_VERY_HIGH,
+    codec: isAlpha ? 'vp9' : c.codec || (webm ? 'vp9' : 'avc'),
+    bitrate: c.bitrateMbps
+      ? Math.round(clamp(c.bitrateMbps, 1, 80) * 1_000_000)
+      : c.quality === 'Medium'
+        ? QUALITY_MEDIUM
+        : c.quality === 'High'
+          ? QUALITY_HIGH
+          : QUALITY_VERY_HIGH,
+    ...(isAlpha ? { alpha: 'keep' as const } : {}),
+    ...(c.hardwareAcceleration ? { hardwareAcceleration: c.hardwareAcceleration } : {}),
   })
   const audio =
     at && !e.muted ? new AudioSampleSource({ codec: webm ? 'opus' : 'aac', bitrate: 192000 }) : null
@@ -68,9 +77,14 @@ export async function sequence(
             const duration = Math.min(end, s.timestamp + (s.duration || 1 / info.fps)) - t
             if (duration <= 0) continue
             const { x, y, dw, dh } = place(info, e.frame, t, w, h)
-            ctx.fillStyle = 'black'
-            ctx.fillRect(0, 0, w, h)
-            s.draw(ctx, x, y, dw, dh)
+            if (isAlpha) {
+              ctx.clearRect(0, 0, w, h)
+              if (!overlayOnly) s.draw(ctx, x, y, dw, dh)
+            } else {
+              ctx.fillStyle = 'black'
+              ctx.fillRect(0, 0, w, h)
+              s.draw(ctx, x, y, dw, dh)
+            }
             await layer?.draw(ctx, t)
             overlay(ctx, edit, t)
             await video.add(offset + t - start, duration, { keyFrame: frames === 0 })

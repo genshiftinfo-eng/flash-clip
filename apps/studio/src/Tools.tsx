@@ -1,5 +1,11 @@
 import { PauseCuts } from './PauseCuts'
+import { SpeedRampPanel } from './SpeedRampPanel'
+import { AudioProPanel } from './AudioProPanel'
+import { ColorStudioPanel } from './ColorStudioPanel'
 import { LayerControls } from './Layer'
+import { ExportProDeck } from './ExportProDeck'
+import type { ExportPreset } from '../../../packages/media-core/capabilities'
+import type { Work } from './useMedia'
 import { useState } from 'react'
 import {
   Plus,
@@ -40,73 +46,31 @@ export function Source({ c }: { c: Controls }) {
     </button>
   )
 }
-export function Trim({
+export function SavedClips({
   c,
-  add,
-  mark,
   preview,
 }: {
   c: Controls
   preview: (r: Range) => void
-  add: () => void
-  mark: (s: 'start' | 'end') => void
 }) {
   const {
     asset: { info },
     e: { range: r, clips },
-    seek,
     set,
     select,
   } = c
-  function move(i: number, delta: number) {
-    const next = [...clips]
-    next.splice(i + delta, 0, ...next.splice(i, 1))
-    set({ clips: next })
-  }
   const [editing, edit] = useState('')
   const [selected, pick] = useState('')
   const updating = clips.find(
     (clip) => clip.id === selected && (clip.start !== r.start || clip.end !== r.end),
   )
-  const change = (side: keyof Range, x: number) => {
-    const t =
-      side === 'start'
-        ? clamp(x, 0, Math.max(0, r.end - 1 / info.fps))
-        : clamp(x, Math.min(r.start + 1 / info.fps, info.duration), info.duration)
-    set({ range: { ...r, [side]: t } })
-    seek(t)
+  function move(i: number, delta: number) {
+    const next = [...clips]
+    next.splice(i + delta, 0, ...next.splice(i, 1))
+    set({ clips: next })
   }
   return (
     <>
-      <div className="row panel-title">
-        <h2>Trim clip</h2>
-        <Icon label="Reset trim" onClick={() => select({ start: 0, end: info.duration })}>
-          <RotateCcw />
-        </Icon>
-      </div>
-      <Source c={c} />
-      <div className="trim-fields">
-        {(['start', 'end'] as const).map((s) => (
-          <div key={s} className="field">
-            <label>{s === 'start' ? 'Start time' : 'End time'}</label>
-            <div className="time-input">
-              <Clock label={s + ' time'} value={r[s]} onChange={(v) => change(s, v)} />
-              <button title={'Set ' + s + ' at playhead'} onClick={() => mark(s)}>
-                {s === 'start' ? 'I' : 'O'}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="row duration">
-        <span>Duration</span>
-        <b>{time(r.end - r.start)}</b>
-      </div>
-      <button className="wide secondary" onClick={add}>
-        <Plus />
-        Add to clips
-      </button>
-      <PauseCuts c={c} />
       {updating && (
         <button
           className="wide secondary"
@@ -119,7 +83,6 @@ export function Trim({
           Update {updating.name}
         </button>
       )}
-      <hr />
       <div className="row">
         <h3>
           Saved clips <span className="badge">{clips.length}</span>
@@ -242,7 +205,93 @@ export function Trim({
     </>
   )
 }
-export function Frame({ c, projects }: { c: Controls; projects: Project[] }) {
+
+export function Trim({
+  c,
+  add,
+  mark,
+  preview,
+  autoOpenPauses = false,
+  autoOpenSpeedRamp = false,
+  showSavedClips = true,
+}: {
+  c: Controls
+  preview: (r: Range) => void
+  add: () => void
+  mark: (s: 'start' | 'end') => void
+  autoOpenPauses?: boolean
+  autoOpenSpeedRamp?: boolean
+  showSavedClips?: boolean
+}) {
+  const {
+    asset: { info },
+    e: { range: r },
+    seek,
+    set,
+    select,
+  } = c
+  const change = (side: keyof Range, x: number) => {
+    const t =
+      side === 'start'
+        ? clamp(x, 0, Math.max(0, r.end - 1 / info.fps))
+        : clamp(x, Math.min(r.start + 1 / info.fps, info.duration), info.duration)
+    set({ range: { ...r, [side]: t } })
+    seek(t)
+  }
+  return (
+    <>
+      <div className="row panel-title">
+        <h2>Trim clip</h2>
+        <Icon label="Reset trim" onClick={() => select({ start: 0, end: info.duration })}>
+          <RotateCcw />
+        </Icon>
+      </div>
+      <Source c={c} />
+      <div className="trim-fields">
+        {(['start', 'end'] as const).map((s) => (
+          <div key={s} className="field">
+            <label>{s === 'start' ? 'Start time' : 'End time'}</label>
+            <div className="time-input">
+              <Clock label={s + ' time'} value={r[s]} onChange={(v) => change(s, v)} />
+              <button title={'Set ' + s + ' at playhead'} onClick={() => mark(s)}>
+                {s === 'start' ? 'I' : 'O'}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="row duration">
+        <span>Duration</span>
+        <b>{time(r.end - r.start)}</b>
+      </div>
+      <button className="wide secondary" onClick={add}>
+        <Plus />
+        Add to clips
+      </button>
+      <PauseCuts c={c} defaultOpen={autoOpenPauses} />
+      <SpeedRampPanel c={c} defaultOpen={autoOpenSpeedRamp} />
+      {showSavedClips && (
+        <>
+          <hr />
+          <SavedClips c={c} preview={preview} />
+        </>
+      )}
+    </>
+  )
+}
+export function Frame({
+  c,
+  projects,
+  autoOpenColorStudio = false,
+  splitCompare = false,
+  onToggleSplitCompare,
+}: {
+  c: Controls
+  projects: Project[]
+  autoOpenColorStudio?: boolean
+  splitCompare?: boolean
+  onToggleSplitCompare?: (next?: boolean) => void
+}) {
   const { e, set } = c,
     f = e.frame
   const patch = (p: Partial<typeof f>) => set({ frame: { ...f, ...p } })
@@ -250,10 +299,20 @@ export function Frame({ c, projects }: { c: Controls; projects: Project[] }) {
     <>
       <div className="row panel-title">
         <h2>Frame</h2>
-        <Icon label="Reset frame" onClick={() => set({ frame: initialFrame, title: '', layer: undefined })}>
+        <Icon
+          label="Reset frame"
+          onClick={() => set({ frame: initialFrame, title: '', layer: undefined, colorGrade: undefined })}
+        >
           <RotateCcw />
         </Icon>
       </div>
+      <ColorStudioPanel
+        c={c}
+        defaultOpen={autoOpenColorStudio}
+        splitCompare={splitCompare}
+        onToggleSplitCompare={onToggleSplitCompare}
+      />
+      <hr />
       <label>Aspect ratio</label>
       <div className="ratio-grid">
         {['Source', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9'].map((r) => {
@@ -388,20 +447,31 @@ export function Media({
     </>
   )
 }
-export function AudioPanel({ c, extract }: { c: Controls; extract: () => void }) {
+export function AudioPanel({
+  c,
+  extract,
+  file,
+  work,
+}: {
+  c: Controls
+  extract: () => void
+  file: () => Promise<Blob>
+  work: Work
+}) {
   return (
     <>
       <h2 className="panel-title">Audio</h2>
       <Source c={c} />
       {c.asset.info.audio ? (
         <>
+          <AudioProPanel c={c} file={file} work={work} />
+          <hr />
           <button className="wide secondary" onClick={() => c.set({ muted: !c.e.muted })}>
             {c.e.muted ? <Volume2 /> : <VolumeX />}
             {c.e.muted ? 'Include' : 'Mute'} audio
           </button>
           <p>Applies to playback and video exports. Audio-only exports always use the original track.</p>
-          <hr />
-          <button className="wide primary" onClick={extract}>
+          <button className="wide secondary" onClick={extract}>
             <ArrowDownToLine />
             Extract audio
           </button>
@@ -417,15 +487,32 @@ export function Exports({
   retry,
   erase,
   c,
+  onLaunchPreset,
+  onOpenDialog,
+  alphaPreview = false,
+  onToggleAlphaPreview,
 }: {
   jobs: Job[]
   retry: (job: Job) => void
   erase: (job: Job) => void
   c: Controls
+  onLaunchPreset?: (preset: ExportPreset) => void
+  onOpenDialog?: () => void
+  alphaPreview?: boolean
+  onToggleAlphaPreview?: () => void
 }) {
   return (
     <>
       <h2 className="panel-title">Exports</h2>
+      {onLaunchPreset && onOpenDialog && onToggleAlphaPreview && (
+        <ExportProDeck
+          c={c}
+          onLaunchPreset={onLaunchPreset}
+          onOpenDialog={onOpenDialog}
+          alphaPreview={alphaPreview}
+          onToggleAlphaPreview={onToggleAlphaPreview}
+        />
+      )}
       <p>Validated files stay in this browser until removed or site data is cleared.</p>
       {!jobs.length && (
         <div className="empty">

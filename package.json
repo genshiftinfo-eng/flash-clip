@@ -3,22 +3,24 @@
   "version": "0.4.0",
   "private": true,
   "type": "module",
+  "workspaces": ["apps/*", "packages/*"],
   "engines": {
     "node": ">=22.14"
   },
   "scripts": {
-    "dev": "pnpm prepareAssets && node scripts/extension.mjs --dev && next dev apps/studio --webpack",
+    "dev": "npm run prepareAssets && node scripts/extension.mjs --dev && next dev apps/studio --webpack -p 3000 -H 0.0.0.0",
     "check": "tsc --noEmit",
     "prepareAssets": "node scripts/assets.mjs",
-    "build": "pnpm prepareAssets && pnpm check && next build apps/studio --webpack && node scripts/extension.mjs",
+    "build": "npm run prepareAssets && npm run check && next build apps/studio --webpack && node scripts/extension.mjs",
     "test": "node --test tests/*.test.mjs",
     "preview": "node scripts/serve.mjs",
     "lint": "eslint apps packages",
-    "release": "pnpm build && node scripts/release.mjs && node scripts/delivery.mjs",
+    "release": "npm run build && node scripts/release.mjs && node scripts/delivery.mjs",
     "test:live": "node tests/real-sites.mjs",
     "test:browser": "node tests/flows.mjs && node tests/package.mjs && node tests/interaction.mjs && node tests/compatibility.mjs && node tests/recovery.mjs && node tests/resilience.mjs && node tests/power.mjs && node tests/long-media.mjs && node tests/creative.mjs && node tests/accessibility.mjs"
   },
   "dependencies": {
+    "@audio/beat": "^3.2.0",
     "@ffmpeg/core": "0.12.10",
     "@fontsource-variable/inter": "5.3.2",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
@@ -27,15 +29,25 @@
     "@fontsource-variable/noto-sans-devanagari": "5.3.2",
     "@fontsource-variable/playfair-display": "5.3.1",
     "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/bebas-neue": "^5.3.1",
+    "@fontsource/dm-serif-display": "^5.3.1",
+    "@fontsource/oswald": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@fontsource/syne": "^5.3.1",
     "@huggingface/transformers": "4.3.2",
     "@mediabunny/aac-encoder": "1.66.8",
+    "bezier-easing": "^3.2.0",
     "client-zip": "2.5.0",
+    "dockview": "^8.11.1",
     "idb": "8.0.4",
     "lucide-react": "1.94.0",
     "mediabunny": "1.66.8",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "soundtouchjs": "^0.3.0",
+    "subsrt-ts": "^2.1.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -52,6 +64,5 @@
     "sharp": "0.35.6",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0"
-  },
-  "packageManager": "pnpm@11.25.0"
+  }
 }
