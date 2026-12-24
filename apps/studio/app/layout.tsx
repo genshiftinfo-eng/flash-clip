@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import 'dockview/dist/styles/dockview.css'
+import './motion.css'
 import './studio.css'
 import { SITE_DEFAULT_DESCRIPTION, SITE_DEFAULT_TITLE, SITE_NAME } from '../src/seo/toolsRegistry'
 

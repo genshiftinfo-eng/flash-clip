@@ -1,10 +1,8 @@
 'use client'
 import { useMemo, useRef, useState } from 'react'
-import { ChevronDown, Gauge, RotateCcw } from 'lucide-react'
+import { ArrowCounterClockwise } from '@phosphor-icons/react'
 import {
   DEFAULT_SPEED_RAMP,
-  MAX_SPEED,
-  MIN_SPEED,
   SPEED_RAMP_PRESETS,
   buildTimeRemapLUT,
   computeShutterBlur,
@@ -28,6 +26,13 @@ const PLOT_W = GRAPH_W - PAD_L - PAD_R
 const PLOT_H = GRAPH_H - PAD_T - PAD_B
 const GRID_SPEEDS = [8, 4, 2, 1, 0.5, 0.1]
 
+const CLEAN_SPEED_LABELS: Record<string, string> = {
+  montage: 'Cut',
+  'hero-slowmo': 'Slow',
+  'bullet-time': 'Hold',
+  'flash-whip': 'Whip',
+}
+
 function toSvgX(u: number) {
   return PAD_L + clamp(u, 0, 1) * PLOT_W
 }
@@ -35,9 +40,8 @@ function toSvgY(speed: number) {
   return PAD_T + speedToGraphY(speed) * PLOT_H
 }
 
-export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaultOpen?: boolean }) {
+export function SpeedRampPanel({ c }: { c: Controls }) {
   const { e, set, t, seek } = c
-  const [open, setOpen] = useState(defaultOpen || Boolean(e.speedRamp?.enabled))
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
@@ -62,7 +66,6 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
     )
   }
 
-  // Sample smooth Bezier curve path for SVG display
   const { curvePath, areaPath } = useMemo(() => {
     const steps = 64
     const cmds: string[] = []
@@ -123,76 +126,63 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
   const applyPreset = (id: (typeof SPEED_RAMP_PRESETS)[number]['id']) => {
     const next = createSpeedRampPreset(id, ramp)
     set({ speedRamp: next })
-    // Seek playhead onto the highest-velocity peak so optical shutter blur is immediately visible
     const peak = next.points.reduce((best, p) => (p.speed > best.speed ? p : best), next.points[0])
     seek(e.range.start + peak.x * srcDur)
   }
 
   return (
-    <section className="pause-cuts speed-ramp">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Gauge />
-        Speed ramp &amp; blur
-        {ramp.enabled && <span className="speed-badge">{liveSpeed.toFixed(2)}×</span>}
-        <ChevronDown />
-      </button>
-      {open && (
+    <section className="panel-section" aria-label="Speed curve">
+      <div className="row">
+        <span className="section-title">Speed</span>
+        <div className="row">
+          {ramp.enabled && (
+            <button type="button" className="mini" onClick={() => set({ speedRamp: undefined })}>
+              <ArrowCounterClockwise size={15} weight="regular" />
+              Reset
+            </button>
+          )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={ramp.enabled}
+            aria-label="Enable speed curve"
+            className={'switch ' + (ramp.enabled ? 'enabled' : '')}
+            onClick={() =>
+              ramp.enabled
+                ? updateRamp({ enabled: false })
+                : ramp.preset === 'none'
+                  ? applyPreset('montage')
+                  : updateRamp({ enabled: true })
+            }
+          >
+            <i />
+          </button>
+        </div>
+      </div>
+
+      <div className="preset-grid-4" role="group" aria-label="Speed presets">
+        {SPEED_RAMP_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            aria-pressed={ramp.enabled && ramp.preset === preset.id}
+            className={'preset-btn' + (ramp.enabled && ramp.preset === preset.id ? ' on' : '')}
+            onClick={() => applyPreset(preset.id)}
+          >
+            <strong>{CLEAN_SPEED_LABELS[preset.id] ?? preset.name}</strong>
+          </button>
+        ))}
+      </div>
+
+      {ramp.enabled && (
         <>
-          <div className="row">
-            <span>Enable curve</span>
-            <div className="row speed-top-actions">
-              {ramp.enabled && (
-                <button
-                  type="button"
-                  className="mini"
-                  onClick={() => set({ speedRamp: undefined })}
-                  title="Reset speed ramp to linear 1.0x"
-                >
-                  <RotateCcw />
-                  Reset
-                </button>
-              )}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={ramp.enabled}
-                aria-label="Enable speed ramp curve"
-                className={'switch ' + (ramp.enabled ? 'enabled' : '')}
-                onClick={() =>
-                  ramp.enabled
-                    ? updateRamp({ enabled: false })
-                    : ramp.preset === 'none'
-                      ? applyPreset('montage')
-                      : updateRamp({ enabled: true })
-                }
-              >
-                <i />
-              </button>
-            </div>
-          </div>
-
-          <div className="speed-presets" role="group" aria-label="Speed ramp presets">
-            {SPEED_RAMP_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={ramp.enabled && ramp.preset === preset.id}
-                className={'speed-preset-btn' + (ramp.enabled && ramp.preset === preset.id ? ' on' : '')}
-                onClick={() => applyPreset(preset.id)}
-              >
-                <strong>{preset.name}</strong>
-                <small>{preset.tag}</small>
-              </button>
-            ))}
-          </div>
-
           <div className="speed-graph-wrap">
             <svg
               ref={svgRef}
               className="speed-graph"
               viewBox={`0 0 ${GRAPH_W} ${GRAPH_H}`}
               role="img"
-              aria-label="Bezier velocity speed ramp graph"
+              aria-label="Speed curve graph"
               onClick={(ev) => {
                 if ((ev.target as Element).tagName === 'circle') return
                 addPointAt(ev.clientX, ev.clientY)
@@ -200,7 +190,7 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
             >
               <defs>
                 <linearGradient id="speedAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.16" />
                   <stop offset="100%" stopColor="#ffffff" stopOpacity="0.01" />
                 </linearGradient>
               </defs>
@@ -213,7 +203,7 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
                       y1={y}
                       x2={PAD_L + PLOT_W}
                       y2={y}
-                      stroke={spd === 1 ? '#525252' : '#242424'}
+                      stroke={spd === 1 ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.08)'}
                       strokeDasharray={spd === 1 ? '3 3' : undefined}
                       strokeWidth="1"
                     />
@@ -224,39 +214,33 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
                 )
               })}
 
-              {/* Vertical live playhead marker */}
               <line
                 x1={toSvgX(normPlayhead)}
                 y1={PAD_T}
                 x2={toSvgX(normPlayhead)}
                 y2={PAD_T + PLOT_H}
-                stroke="#71717a"
+                stroke="rgba(255,255,255,0.35)"
                 strokeWidth="1"
               />
 
-              {/* Curve area and Bezier line */}
               <path d={areaPath} fill="url(#speedAreaGrad)" />
               <path
                 d={curvePath}
                 fill="none"
-                stroke={ramp.enabled ? '#f5f5f5' : '#666666'}
+                stroke="#e8ecee"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
 
-              {/* Live playhead velocity dot */}
-              {ramp.enabled && (
-                <circle
-                  cx={toSvgX(normPlayhead)}
-                  cy={toSvgY(liveSpeed)}
-                  r="3"
-                  fill="#a1a1aa"
-                  pointerEvents="none"
-                />
-              )}
+              <circle
+                cx={toSvgX(normPlayhead)}
+                cy={toSvgY(liveSpeed)}
+                r="3"
+                fill="#8e9a9f"
+                pointerEvents="none"
+              />
 
-              {/* Draggable Bezier keyframe nodes */}
               {points.map((pt, idx) => (
                 <circle
                   key={idx}
@@ -282,26 +266,24 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
                     ev.stopPropagation()
                     removePoint(idx)
                   }}
-                >
-                  <title>{`Keyframe ${idx + 1}: ${pt.speed.toFixed(2)}x (${Math.round(pt.x * 100)}%)`}</title>
-                </circle>
+                />
               ))}
             </svg>
             <div className="speed-metrics">
               <span>
-                Velocity <b>{liveSpeed.toFixed(2)}×</b>
+                <b>{liveSpeed.toFixed(2)}×</b>
               </span>
               <span>
-                Out <b>{time(lut.outputDuration, false)}</b>
-                {ramp.enabled && liveBlur > 0.01 ? ` · Blur ${Math.round(liveBlur * 100)}%` : ''}
+                <b>{time(lut.outputDuration, false)}</b>
+                {liveBlur > 0.01 ? ` · ${Math.round(liveBlur * 100)}% blur` : ''}
               </span>
             </div>
           </div>
 
-          <div className="row">
-            <span>Shutter blur</span>
+          <div className="setting">
+            <span>Blur</span>
             <Slider
-              label="Optical shutter angle"
+              label="Shutter angle"
               min={0}
               max={360}
               step={15}
@@ -311,10 +293,10 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
             <output>{ramp.shutterAngle}°</output>
           </div>
 
-          <div className="row">
-            <span>Curve smooth</span>
+          <div className="setting">
+            <span>Smooth</span>
             <Slider
-              label="Bezier curve smoothness"
+              label="Curve smoothness"
               min={0}
               max={1}
               step={0.02}
@@ -324,23 +306,19 @@ export function SpeedRampPanel({ c, defaultOpen = false }: { c: Controls; defaul
             <output>{Math.round(ramp.curveTension * 100)}%</output>
           </div>
 
-          <div className="row">
-            <span>Preserve pitch</span>
+          <div className="setting">
+            <span>Keep pitch</span>
             <button
               type="button"
               role="switch"
               aria-checked={ramp.preservePitch}
-              aria-label="Preserve audio pitch with WSOLA"
+              aria-label="Preserve audio pitch"
               className={'switch ' + (ramp.preservePitch ? 'enabled' : '')}
               onClick={() => updateRamp({ preservePitch: !ramp.preservePitch })}
             >
               <i />
             </button>
           </div>
-
-          <p className="speed-hint">
-            Drag nodes ({MIN_SPEED}×–{MAX_SPEED}×). Click curve to add, double-click interior node to remove.
-          </p>
         </>
       )}
     </section>

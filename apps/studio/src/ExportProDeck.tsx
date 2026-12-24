@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { ArrowUpFromLine, Check, Cpu, HardDrive, Layers, ShieldCheck } from 'lucide-react'
+import { Check, Cpu, Export, HardDrive, ShieldCheck, Stack } from '@phosphor-icons/react'
 import {
   EXPORT_PRESETS,
   probeStudioHardwareSummary,
@@ -89,11 +89,11 @@ export function ExportProDeck({
           onClick={onToggleAlphaPreview}
           title="Preview transparent alpha matte in viewer"
         >
-          <Layers />
+          <Stack size={15} weight={alphaPreview ? 'duotone' : 'regular'} />
           {alphaPreview ? 'Alpha preview on' : 'Alpha matte'}
         </button>
         <button type="button" className="primary" onClick={onOpenDialog}>
-          <ArrowUpFromLine />
+          <Export size={15} weight="regular" />
           Custom export
         </button>
       </div>

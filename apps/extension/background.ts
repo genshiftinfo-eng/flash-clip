@@ -21,7 +21,7 @@ const mediaName = (name: string) => {
     candidate,
   )
     ? candidate
-    : 'Flash Clip.media'
+    : 'Qlipix.media'
 }
 async function drain() {
   const queue = await pending()

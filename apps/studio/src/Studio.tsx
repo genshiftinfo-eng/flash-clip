@@ -1,155 +1,380 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  Scissors,
-  FolderOpen,
-  CloudDownload,
-  Captions as CC,
-  Sparkles,
-  Scaling,
-  AudioLines,
-  Settings2,
-  Keyboard,
-  ArrowUpFromLine,
+  CircleNotch,
+  ClosedCaptioning,
+  Crop,
+  Export,
+  FilmSlate,
+  FilmStrip,
+  FolderSimple,
+  Key,
+  Lightning,
   Plus,
+  Rows,
+  Scissors,
+  SidebarSimple,
+  SlidersHorizontal,
+  TerminalWindow,
+  Waveform,
   X,
-  ChevronDown,
-  LoaderCircle,
-  Download,
-  Film,
-  ShieldCheck,
-  Grid2x2,
-  Play,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { download } from '../../../packages/storage'
 import { task } from '../../../packages/media-core/client'
+import { createColorPreset, DEFAULT_COLOR_GRADE } from '../../../packages/media-core/colorStudio'
+import { createSpeedRampPreset } from '../../../packages/media-core/speedRamp'
+import { splitWords } from '../../../packages/caption-engine'
 import { basename, clamp, type Format, type Range } from '../../../packages/shared/model'
-import { Brand, Icon, Modal, type Controls, type Tool, type Popup } from './common'
+import { Icon, Modal, type Controls, type Popup, type RailTool, type Tool } from './common'
 import { extension, useMedia } from './useMedia'
+import { QlipixLogo } from './components/QlipixLogo'
+import { consumePendingIntent } from './lib/pendingMedia'
 import { Viewer } from './Viewer'
 import { Timeline } from './Timeline'
 import { Downloads } from './Downloads'
-import { Media, Trim, SavedClips, AudioPanel, Frame, Exports } from './Tools'
+import { Media, Trim, SavedClips, AudioPanel, Frame } from './Tools'
 import { Captions, Highlights } from './Captions'
-import { ExportDialog, ImportDialog, Record, Settings, Help } from './Dialogs'
+import { ColorStudioPanel } from './ColorStudioPanel'
+import { ExportDialog, ImportDialog, Record, CommandMenu } from './Dialogs'
 import { getToolBySlug, resolveToolSlugFromLocation } from './seo/toolsRegistry'
-import { ToolContextBanner, ToolGuideDrawer, useSeoHead } from './seo/SeoEngine'
+import { useSeoHead } from './seo/SeoEngine'
 import type { ExportPreset } from '../../../packages/media-core/capabilities'
-import { DockWorkspace, type DockWorkspaceHandle } from './workspace/DockWorkspace'
-import { WorkspaceMenu } from './workspace/WorkspaceMenu'
-import {
-  isToolBrowserTab,
-  type DockPanelId,
-  type WorkspacePresetId,
-} from './workspace/dockLayout'
 
-const tools = {
-  Media: FolderOpen,
-  Downloads: CloudDownload,
-  Trim: Scissors,
-  Captions: CC,
-  'AI Clips': Sparkles,
-  Frame: Scaling,
-  Audio: AudioLines,
-  Exports: Download,
+const RAIL_TOOLS: readonly { id: RailTool; label: string; icon: typeof FolderSimple }[] = [
+  { id: 'Media', label: 'Media', icon: FolderSimple },
+  { id: 'Trim', label: 'Edit', icon: Scissors },
+  { id: 'Captions', label: 'Captions', icon: ClosedCaptioning },
+  { id: 'Clips', label: 'Clips', icon: FilmStrip },
+  { id: 'Frame', label: 'Frame', icon: Crop },
+  { id: 'Color', label: 'Color', icon: SlidersHorizontal },
+  { id: 'Audio', label: 'Audio', icon: Waveform },
+  { id: 'Director', label: 'Director', icon: Lightning },
+]
+
+const DRAWER_DEFAULT = 272
+const DRAWER_MIN = 220
+const DRAWER_MAX = 420
+const TIMELINE_DEFAULT = 220
+const TIMELINE_MIN = 140
+const TIMELINE_MAX = 440
+const TIMELINE_COLLAPSED_HEIGHT = 40
+const SPEED_OPTIONS = ['0.5', '1', '1.5', '2'] as const
+
+function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+    if (!raw) return fallback
+    const n = Number(raw)
+    return Number.isFinite(n) ? clamp(Math.round(n), min, max) : fallback
+  } catch {
+    return fallback
+  }
 }
+
+function readStoredBool(key: string, fallback: boolean): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeStorage(key: string, value: string) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
+  } catch {
+    /* ignore restricted storage */
+  }
+}
+
+function mapToRailTool(tab: Tool): RailTool {
+  if (tab === 'Downloads') return 'Media'
+  if (tab === 'AI Clips') return 'Director'
+  if (tab === 'Exports') return 'Trim'
+  return tab
+}
+
 export default function Studio({ initialToolSlug }: { initialToolSlug?: string } = {}) {
   const [message, notify] = useState(''),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const toast = useCallback((s: string) => {
     notify(s)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => notify(''), 6000)
+    timer.current = setTimeout(() => notify(''), 5000)
   }, [])
+
   const m = useMedia(toast),
     asset = m.project?.asset,
     e = m.project?.edit
+
   const initialTool = getToolBySlug(initialToolSlug)
   const [activeToolSlug, setActiveToolSlug] = useState<string | null>(initialTool?.slug ?? null)
-  const [bannerDismissed, setBannerDismissed] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(false)
   const activeTool = getToolBySlug(activeToolSlug)
-  const inspectorRef = useRef<HTMLElement>(null)
   useSeoHead(activeTool)
-  const initialRailTab: Tool = initialTool?.railTab ?? 'Trim'
-  const [popup, modal] = useState<Popup>(null),
-    [chosen, choose] = useState<Tool>(initialRailTab),
-    [inspectorTab, setInspectorTab] = useState<Tool>(isToolBrowserTab(initialRailTab) ? 'Trim' : initialRailTab),
-    [browserTab, setBrowserTab] = useState<Tool>(isToolBrowserTab(initialRailTab) ? initialRailTab : 'Media'),
-    [workspaceOpen, setWorkspaceOpen] = useState(false),
-    [activePreset, setActivePreset] = useState<WorkspacePresetId>('default'),
-    [openPanels, setOpenPanels] = useState<DockPanelId[]>(['preview', 'timeline', 'inspector', 'saved-clips']),
-    [workspaceReady, setWorkspaceReady] = useState(false),
-    [loop, setLoop] = useState(false)
-  const dockRef = useRef<DockWorkspaceHandle>(null)
-  const [t, update] = useState(0),
-    [playing, play] = useState(false),
-    [drop, drag] = useState(false),
-    [format, output] = useState<Format>('MP4'),
-    [exportPreset, setExportPreset] = useState<ExportPreset | null>(null),
-    [alphaPreview, setAlphaPreview] = useState(false),
-    [splitCompare, setSplitCompare] = useState(false),
-    [eraseId, erase] = useState('')
-  const openToolTab = useCallback((nextTab: Tool) => {
-    choose(nextTab)
-    if (isToolBrowserTab(nextTab)) {
-      setBrowserTab(nextTab)
-      dockRef.current?.openOrFocusPanel('tool-browser', nextTab)
-    } else {
-      setInspectorTab(nextTab)
-      dockRef.current?.openOrFocusPanel('inspector', 'Inspector · ' + nextTab)
+
+  const [railTab, setRailTab] = useState<RailTool>(
+    initialTool ? mapToRailTool(initialTool.railTab) : 'Trim',
+  )
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(true)
+  const [drawerWidth, setDrawerWidth] = useState<number>(DRAWER_DEFAULT)
+  const [timelineHeight, setTimelineHeight] = useState<number>(TIMELINE_DEFAULT)
+  const [timelineCollapsed, setTimelineCollapsed] = useState<boolean>(false)
+  const [draggingV, setDraggingV] = useState<boolean>(false)
+  const [draggingH, setDraggingH] = useState<boolean>(false)
+
+  const [mediaSubTab, setMediaSubTab] = useState<'files' | 'links'>('files')
+  const [captionsInitialTab, setCaptionsInitialTab] = useState<string | undefined>(
+    initialTool?.inspectorTarget === 'kinetic-captions' ? 'Kinetic' : undefined,
+  )
+  const [exportInitialTab, setExportInitialTab] = useState<'export' | 'history'>('export')
+
+  const [popup, modal] = useState<Popup>(null)
+  const [loop, setLoop] = useState(false)
+  const [t, update] = useState(0)
+  const [playing, play] = useState(false)
+  const [speed, setSpeed] = useState<(typeof SPEED_OPTIONS)[number]>('1')
+  const [stageZoom, setStageZoom] = useState<'fit' | '100'>('fit')
+  const [drop, drag] = useState(false)
+  const [format, output] = useState<Format>('MP4')
+  const [exportPreset, setExportPreset] = useState<ExportPreset | null>(null)
+  const [alphaPreview, setAlphaPreview] = useState(false)
+  const [splitCompare, setSplitCompare] = useState(false)
+  const [eraseId, erase] = useState('')
+  const [titleDraft, setTitleDraft] = useState('')
+  const [commandInput, setCommandInput] = useState('')
+
+  const commandRef = useRef<HTMLInputElement>(null)
+  const viewerRef = useRef<HTMLElement>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const mainRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setDrawerWidth(readStoredNumber('flash-clip-drawer-width', DRAWER_DEFAULT, DRAWER_MIN, DRAWER_MAX))
+    setDrawerOpen(readStoredBool('flash-clip-drawer-open', true))
+    setTimelineHeight(
+      readStoredNumber('flash-clip-timeline-height', TIMELINE_DEFAULT, TIMELINE_MIN, TIMELINE_MAX),
+    )
+    setTimelineCollapsed(readStoredBool('flash-clip-timeline-collapsed', false))
+  }, [])
+
+  useEffect(() => {
+    if (asset?.name) setTitleDraft(basename(asset.name))
+  }, [asset?.id, asset?.name])
+
+  const updateDrawerOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setDrawerOpen((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next
+      writeStorage('flash-clip-drawer-open', String(value))
+      return value
+    })
+  }, [])
+
+  const updateTimelineCollapsed = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setTimelineCollapsed((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next
+      writeStorage('flash-clip-timeline-collapsed', String(value))
+      return value
+    })
+  }, [])
+
+  const enterEditor = useCallback(() => {
+    /* Dedicated /editor route is always in editor mode */
+  }, [])
+
+  const exitToHome = useCallback(() => {
+    if (!extension && typeof window !== 'undefined') {
+      window.location.href = '/'
     }
   }, [])
-  const navigateTool = useCallback(
-    (slug: string) => {
-      const next = getToolBySlug(slug)
-      if (!next) return
-      setActiveToolSlug(next.slug)
-      setBannerDismissed(false)
-      openToolTab(next.railTab)
-      if (!extension && typeof window !== 'undefined') {
-        const targetUrl = '/tools/' + next.slug
-        if (window.location.pathname !== targetUrl) window.history.pushState({ tool: next.slug }, '', targetUrl)
-      }
-      inspectorRef.current?.scrollTo({ top: 0 })
+
+  const showExport = useCallback(
+    (f: Format = 'MP4', preset: ExportPreset | null = null, tab: 'export' | 'history' = 'export') => {
+      video.current?.pause()
+      setExportPreset(preset)
+      output(preset?.format ?? f)
+      setExportInitialTab(tab)
+      modal('export')
     },
-    [openToolTab],
+    [],
   )
+
+  const openToolTab = useCallback(
+    (nextTab: Tool) => {
+      if (nextTab === 'Exports') {
+        showExport('MP4', null, 'export')
+        return
+      }
+      if (nextTab === 'Downloads') {
+        setRailTab('Media')
+        setMediaSubTab('links')
+        updateDrawerOpen(true)
+        return
+      }
+      if (nextTab === 'AI Clips') {
+        setRailTab('Director')
+        updateDrawerOpen(true)
+        return
+      }
+      setRailTab(mapToRailTool(nextTab))
+      updateDrawerOpen(true)
+    },
+    [showExport, updateDrawerOpen],
+  )
+
+  const pendingTemplateRef = useRef<number | null>(null)
+  const intentHandledRef = useRef(false)
+
   useEffect(() => {
-    if (extension && location.hash === '#youtube' && asset) modal('import')
+    if (extension && location.hash === '#youtube' && asset) {
+      modal('import')
+    }
   }, [asset?.id])
+
   useEffect(() => {
+    function applyPillarParam(raw: string | null) {
+      if (!raw) return false
+      const key = raw.toLowerCase()
+      const pillarMap: Record<string, RailTool> = {
+        director: 'Director',
+        ai: 'Director',
+        timeline: 'Trim',
+        trim: 'Trim',
+        edit: 'Trim',
+        visuals: 'Frame',
+        frame: 'Frame',
+        color: 'Color',
+        captions: 'Captions',
+        audio: 'Audio',
+        export: 'Audio',
+        media: 'Media',
+        clips: 'Clips',
+      }
+      if (key === 'downloads') {
+        setRailTab('Media')
+        setMediaSubTab('links')
+        updateDrawerOpen(true)
+        return true
+      }
+      const mapped = pillarMap[key]
+      if (mapped) {
+        setRailTab(mapped)
+        updateDrawerOpen(true)
+        return true
+      }
+      return false
+    }
+
     function syncLocation() {
+      const params = new URLSearchParams(window.location.search)
+      const toolParam = params.get('tool')
+      const panelParam = params.get('panel')
+
+      if (applyPillarParam(toolParam) || applyPillarParam(panelParam)) {
+        return
+      }
+
       const resolved = resolveToolSlugFromLocation(window.location.pathname, window.location.search)
       if (resolved) {
         const found = getToolBySlug(resolved)
         if (found) {
           setActiveToolSlug(found.slug)
-          setBannerDismissed(false)
-          openToolTab(found.railTab)
+          if (found.railTab === 'Exports') {
+            setRailTab('Trim')
+            updateDrawerOpen(true)
+            modal('export')
+          } else {
+            openToolTab(found.railTab)
+          }
         }
       } else if (!initialToolSlug) {
         setActiveToolSlug(null)
       }
     }
+
     function route() {
-      if (location.hash === '#captions') {
+      const h = window.location.hash
+      if (h === '#captions') {
+        setCaptionsInitialTab('Style')
         openToolTab('Captions')
-      }
-      if (location.hash === '#downloads') {
-        history.replaceState(null, '', location.pathname + location.search)
+      } else if (h === '#downloads') {
         openToolTab('Downloads')
+      } else if (h === '#youtube') {
+        modal('import')
       }
     }
+
     syncLocation()
     route()
+
+    if (!intentHandledRef.current) {
+      intentHandledRef.current = true
+      const params = new URLSearchParams(window.location.search)
+      const intent = consumePendingIntent()
+
+      const tplParam = params.get('template')
+      const tplId =
+        intent?.kind === 'template'
+          ? intent.styleId
+          : tplParam !== null && Number.isInteger(Number(tplParam))
+            ? Number(tplParam)
+            : null
+      if (tplId !== null) {
+        pendingTemplateRef.current = tplId
+        setCaptionsInitialTab('Style')
+        setRailTab('Captions')
+        updateDrawerOpen(true)
+      }
+
+      const actionParam = params.get('action')
+      if (intent?.kind === 'action' && intent.action === 'record') {
+        modal('record')
+      } else if (actionParam === 'record') {
+        modal('record')
+      } else if (intent?.kind === 'files' && intent.files.length) {
+        void ingest(intent.files)
+      } else if (intent?.kind === 'url' && intent.url) {
+        void ingest([intent.url])
+      } else if (params.get('url')) {
+        void ingest([params.get('url')!])
+      } else if (intent?.kind === 'project') {
+        if (intent.projectId === 'sample') void m.loadSample(false)
+        else void m.open(intent.projectId).catch((err) => toast(String(err)))
+      } else if (params.get('project')) {
+        const pid = params.get('project')!
+        if (pid === 'sample') void m.loadSample(false)
+        else void m.open(pid).catch((err) => toast(String(err)))
+      }
+    }
+
     window.addEventListener('hashchange', route)
     window.addEventListener('popstate', syncLocation)
     return () => {
       window.removeEventListener('hashchange', route)
       window.removeEventListener('popstate', syncLocation)
     }
-  }, [initialToolSlug, openToolTab])
+  }, [initialToolSlug, openToolTab, updateDrawerOpen])
+
+  useEffect(() => {
+    if (pendingTemplateRef.current === null || !asset || !e) return
+    const styleId = pendingTemplateRef.current
+    pendingTemplateRef.current = null
+    const seededWords = e.words.length
+      ? e.words
+      : splitWords('Above the horizon. Chase the light.', {
+          start: Math.max(0, e.range.start),
+          end: Math.min(e.range.end, Math.max(e.range.start + 4, 12)),
+        })
+    m.patch({
+      words: seededWords,
+      style: styleId,
+      captions: true,
+      kinetic: undefined,
+    })
+  }, [asset?.id, e])
+
   const video = useRef<HTMLVideoElement>(null),
     files = useRef<HTMLInputElement>(null),
     end = useRef(0),
@@ -158,15 +383,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   end.current = e?.range.end || 0
   start.current = e?.range.start || 0
   loopRef.current = loop
-  const tool = (s: Tool) => {
-    openToolTab(s)
-  }
-  const showExport = (f: Format = 'MP4', preset: ExportPreset | null = null) => {
-    video.current?.pause()
-    setExportPreset(preset)
-    output(preset?.format ?? f)
-    modal('export')
-  }
+
   const seek = (x: number) => {
     const v = video.current
     if (v && asset) {
@@ -175,6 +392,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       update(v.currentTime)
     }
   }
+
   const frameCache = useRef<{ asset: string; times: number[] }>({ asset: '', times: [] })
   const steps = useRef(Promise.resolve())
   function step(direction: number) {
@@ -186,7 +404,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         if (video.current !== v || !v.paused) return
         const stamp = v.currentTime
         const lookup = (times: number[]) =>
-          direction > 0 ? times.find((t) => t > stamp + 0.00005) : times.findLast((t) => t < stamp - 0.00005)
+          direction > 0 ? times.find((x) => x > stamp + 0.00005) : times.findLast((x) => x < stamp - 0.00005)
         let next = frameCache.current.asset === asset.id ? lookup(frameCache.current.times) : undefined
         if (next === undefined) {
           const times = await task<number[]>({ op: 'frames', file: await m.getFile(), stamp })
@@ -199,14 +417,15 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       .catch(() => {
         if (video.current === v) {
           seek(v.currentTime + direction / asset.info.fps)
-          toast('Frame lookup unavailable. Used average frame rate.')
         }
       })
   }
+
   const select = ({ start, end }: Range) => {
     m.patch({ range: { start, end } })
     seek(start)
   }
+
   const toggle = () => {
     const v = video.current
     if (!v || !e) return
@@ -216,9 +435,23 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     }
     if (v.currentTime < e.range.start || v.currentTime >= e.range.end - 0.001) v.currentTime = e.range.start
     v.play().catch((err) => {
-      if (err.name !== 'AbortError') toast('Cannot play this media format in the current browser.')
+      if (err.name !== 'AbortError') toast('Cannot play this media format.')
     })
   }
+
+  const cycleSpeed = () => {
+    const idx = SPEED_OPTIONS.indexOf(speed)
+    setSpeed(SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length])
+  }
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen()
+    } else {
+      viewerRef.current?.requestFullscreen().catch(() => toast('Fullscreen unavailable.'))
+    }
+  }
+
   useEffect(() => {
     const v = video.current
     if (!v || !asset) return
@@ -271,32 +504,36 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       v.removeEventListener('loadedmetadata', init)
       v.removeEventListener('ended', ended)
     }
-  }, [asset?.id, workspaceReady])
+  }, [asset?.id])
+
   useEffect(() => {
     const audio = () => showExport('M4A')
     window.addEventListener('extract-audio', audio)
     return () => window.removeEventListener('extract-audio', audio)
-  }, [])
+  }, [showExport])
+
   const pick = () => files.current?.click()
   const ingest = (items: (File | string)[]) => {
     if (!items.length || m.busy) return
     video.current?.pause()
+    enterEditor()
     modal(null)
-    tool('Trim')
+    openToolTab('Trim')
     return m.importMedia(items)
   }
+
   function mark(side: keyof Range) {
     if (!e || !asset) return
     const r = { ...e.range, [side]: t }
-    if (r.end - r.start < 1 / asset.info.fps - 0.0001)
-      return toast('Start must be at least one frame before end.')
+    if (r.end - r.start < 1 / asset.info.fps - 0.0001) return toast('Start must precede end.')
     m.patch({ range: r })
   }
+
   const save = (split = false) => {
     if (!e || !asset) return
     const { start, end } = e.range
     if (split && Math.min(t - start, end - t) < 1 / asset.info.fps - 0.0001)
-      return toast('Move the playhead inside your selection to split it.')
+      return toast('Place playhead inside selection.')
     const ranges = split
       ? [
           { start, end: t },
@@ -309,27 +546,165 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       id: crypto.randomUUID(),
     }))
     m.patch({ clips: [...e.clips, ...clips] })
-    tool('Trim')
-    toast(split ? 'Two clips saved.' : 'Selection saved to clips.')
+    toast(split ? 'Split into two clips.' : 'Saved to clips.')
   }
+
+  const runDirectorCommand = (raw: string) => {
+    const q = raw.trim().toLowerCase()
+    if (!q || !e || !asset) return
+    if (q.includes('9:16') || q.includes('vertical') || q.includes('reel') || q.includes('short')) {
+      m.patch({ frame: { ...e.frame, ratio: '9:16', mode: 'Fill' } })
+      setRailTab('Frame')
+      updateDrawerOpen(true)
+      toast('Framed to 9:16 vertical.')
+    } else if (q.includes('16:9') || q.includes('landscape') || q.includes('wide')) {
+      m.patch({ frame: { ...e.frame, ratio: '16:9' } })
+      setRailTab('Frame')
+      updateDrawerOpen(true)
+      toast('Framed to 16:9.')
+    } else if (q.includes('1:1') || q.includes('square')) {
+      m.patch({ frame: { ...e.frame, ratio: '1:1', mode: 'Fill' } })
+      setRailTab('Frame')
+      updateDrawerOpen(true)
+      toast('Framed to 1:1 square.')
+    } else if (q.includes('kodak') || q.includes('film') || q.includes('cinema')) {
+      m.patch({ colorGrade: createColorPreset('kodak-500t') })
+      setRailTab('Color')
+      updateDrawerOpen(true)
+      toast('Applied Kodak 500T grade.')
+    } else if (q.includes('noir') || q.includes('b&w') || q.includes('mono')) {
+      m.patch({ colorGrade: createColorPreset('noir-tri-x') })
+      setRailTab('Color')
+      updateDrawerOpen(true)
+      toast('Applied Noir Tri-X grade.')
+    } else if (q.includes('teal') || q.includes('orange') || q.includes('fuji')) {
+      m.patch({ colorGrade: createColorPreset('fuji-2383') })
+      setRailTab('Color')
+      updateDrawerOpen(true)
+      toast('Applied Fuji 2383 grade.')
+    } else if (q.includes('color') || q.includes('lut') || q.includes('grade')) {
+      setRailTab('Color')
+      updateDrawerOpen(true)
+    } else if (q.includes('whip') || q.includes('ramp') || q.includes('speed')) {
+      m.patch({ speedRamp: createSpeedRampPreset('flash-whip') })
+      setRailTab('Trim')
+      updateDrawerOpen(true)
+      toast('Applied Flash Whip speed ramp.')
+    } else if (q.includes('slow')) {
+      m.patch({ speedRamp: createSpeedRampPreset('hero-slowmo') })
+      setRailTab('Trim')
+      updateDrawerOpen(true)
+      toast('Applied Hero Slow-Mo ramp.')
+    } else if (q.includes('split')) {
+      save(true)
+    } else if (q.includes('mute') || q.includes('unmute')) {
+      if (asset.info.audio) {
+        const nextMuted = q.includes('unmute') ? false : !e.muted
+        m.patch({ muted: nextMuted })
+        toast(nextMuted ? 'Audio muted.' : 'Audio unmuted.')
+      }
+    } else if (q.includes('caption') || q.includes('subtitle') || q.includes('transcribe')) {
+      setRailTab('Captions')
+      updateDrawerOpen(true)
+    } else if (q.includes('audio') || q.includes('beat') || q.includes('voice')) {
+      setRailTab('Audio')
+      updateDrawerOpen(true)
+    } else if (q.includes('export') || q.includes('render') || q.includes('4k')) {
+      showExport('MP4', null, 'export')
+    } else if (q.includes('reset')) {
+      m.patch({
+        colorGrade: DEFAULT_COLOR_GRADE,
+        frame: { ...e.frame, ratio: 'Original', zoom: 1, x: 0, y: 0 },
+      })
+      toast('Reset frame and color.')
+    } else {
+      setRailTab('Director')
+      updateDrawerOpen(true)
+      toast('Opened AI Director.')
+    }
+    setCommandInput('')
+    commandRef.current?.blur()
+  }
+
+  const startVerticalResize = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    ev.preventDefault()
+    const el = ev.currentTarget
+    el.setPointerCapture(ev.pointerId)
+    setDraggingV(true)
+    if (!drawerOpen) updateDrawerOpen(true)
+
+    const onMove = (moveEv: PointerEvent) => {
+      const box = workspaceRef.current?.getBoundingClientRect()
+      if (!box) return
+      const next = clamp(Math.round(moveEv.clientX - box.left - 52), DRAWER_MIN, DRAWER_MAX)
+      setDrawerWidth(next)
+    }
+    const onEnd = () => {
+      setDraggingV(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+      setDrawerWidth((w) => {
+        writeStorage('flash-clip-drawer-width', String(w))
+        return w
+      })
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+  }
+
+  const startHorizontalResize = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    ev.preventDefault()
+    const el = ev.currentTarget
+    el.setPointerCapture(ev.pointerId)
+    setDraggingH(true)
+    if (timelineCollapsed) updateTimelineCollapsed(false)
+
+    const onMove = (moveEv: PointerEvent) => {
+      const box = mainRef.current?.getBoundingClientRect()
+      if (!box) return
+      const maxH = Math.min(TIMELINE_MAX, Math.max(TIMELINE_MIN, Math.round(box.height * 0.58)))
+      const next = clamp(Math.round(box.bottom - moveEv.clientY), TIMELINE_MIN, maxH)
+      setTimelineHeight(next)
+    }
+    const onEnd = () => {
+      setDraggingH(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+      setTimelineHeight((h) => {
+        writeStorage('flash-clip-timeline-height', String(h))
+        return h
+      })
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+  }
+
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {
-      if (
-        ev.defaultPrevented ||
-        !asset ||
-        !e ||
-        popup ||
-        m.busy ||
-        (ev.target instanceof HTMLElement && ev.target.matches('input,textarea,select,[contenteditable]'))
-      )
-        return
+      if (ev.defaultPrevented || !asset || !e || popup || m.busy) return
       const k = ev.key.toLowerCase(),
         mod = ev.ctrlKey || ev.metaKey
+      if (mod && k === 'k') {
+        ev.preventDefault()
+        commandRef.current?.focus()
+        commandRef.current?.select()
+        return
+      }
+      if (ev.target instanceof HTMLElement && ev.target.matches('input,textarea,select,[contenteditable]'))
+        return
       if (mod) {
         if (k === 'z') m.history(!ev.shiftKey)
         else if (k === 'i') modal('import')
         else if (k === 'e') showExport()
         else return
+      } else if (k === '\\') {
+        updateDrawerOpen((v) => !v)
+      } else if (k === 't') {
+        updateTimelineCollapsed((v) => !v)
       } else if (k === ' ') {
         if (ev.target instanceof HTMLButtonElement && ev.target.matches(':focus-visible')) return
         toggle()
@@ -341,45 +716,89 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       else if (k === 'm' && asset.info.audio) m.patch({ muted: !e.muted })
       else if (k === 'l') setLoop(!loop)
       else if (k === 'a' || k === 's') save(k === 's')
-      else if (k === '?') modal('help')
+      else if (k === '?') modal('command')
       else return
       ev.preventDefault()
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  if (!asset || !e)
+
+  const hiddenFileInput = (
+    <input
+      type="file"
+      ref={files}
+      hidden
+      multiple
+      accept="video/*,.mov,.mkv,.m4v,.ts"
+      onChange={(ev) => {
+        ingest([...(ev.target.files || [])])
+        ev.target.value = ''
+      }}
+    />
+  )
+
+  const busyModal = m.busy && (
+    <Modal title={m.busy.status} close={m.cancel}>
+      <div className="row">
+        <CircleNotch size={18} weight="regular" className="spin" />
+        {m.busy.fraction !== undefined && (
+          <>
+            <progress aria-label={m.busy.status} max="1" value={m.busy.fraction} />
+            <span>{Math.round(m.busy.fraction * 100)}%</span>
+          </>
+        )}
+      </div>
+      <button type="button" className="secondary wide" onClick={m.cancel}>
+        Cancel
+      </button>
+    </Modal>
+  )
+
+  const toastBanner = message && (
+    <div role="status" className="toast">
+      <span>{message}</span>
+      <Icon label="Dismiss" onClick={() => notify('')}>
+        <X size={14} weight="regular" />
+      </Icon>
+    </div>
+  )
+
+  if (!asset || !e) {
     return (
-      <div className="loading">
-        <Brand />
-        <span className="loading-status">
-          {message || m.busy?.status || activeTool?.dropzonePrompt || 'Open a local video'}
-        </span>
-        <div className="loading-actions">
-          <label className="secondary button">
-            Choose video files
-            <input
-              hidden
-              type="file"
-              accept="video/*"
-              multiple
-              disabled={!!m.busy}
-              onChange={(ev) => ingest(Array.from(ev.target.files || []))}
-            />
-          </label>
-          <button
-            type="button"
-            className="primary"
-            disabled={!!m.busy}
-            onClick={() => void m.loadSample(Boolean(activeTool?.sampleWithCaptions))}
-          >
-            <Play fill="currentColor" />
-            Load sample project
+      <main className="editor-shell">
+        {hiddenFileInput}
+        <header className="editor-topbar">
+          <div className="topbar-left">
+            <a href="/" className="editor-brand-link" aria-label="Qlipix home">
+              <QlipixLogo size={18} />
+            </a>
+          </div>
+          <div />
+          <div />
+        </header>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+          }}
+        >
+          <CircleNotch size={20} weight="regular" className="spin" />
+          <button type="button" className="secondary" onClick={pick}>
+            Open video
           </button>
         </div>
-      </div>
+        {busyModal}
+        {toastBanner}
+      </main>
     )
-  const c: Controls = { asset, e, t, seek, set: m.patch, select, tool, modal, toast }
+  }
+
+  const c: Controls = { asset, e, t, seek, set: m.patch, select, tool: openToolTab, toast, modal }
+
   const previewRange = (r: Range) => {
     select(r)
     end.current = r.end
@@ -387,45 +806,16 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     const v = video.current
     if (v) {
       v.currentTime = r.start
-      void v.play().catch(() => toast('Press Space to preview.'))
+      void v.play().catch(() => toast('Press Space to play.'))
     }
   }
-  const browserOpen = openPanels.includes('tool-browser')
-  const inspectorOpen = openPanels.includes('inspector')
-  const renderToolContextBanner = (tab: Tool) =>
-    activeTool && !bannerDismissed && tab === activeTool.railTab ? (
-      <ToolContextBanner
-        tool={activeTool}
-        onPick={pick}
-        onSample={() => {
-          video.current?.pause()
-          void m.loadSample(Boolean(activeTool.sampleWithCaptions)).then(() => {
-            toast('Loaded sample project (Lunar Orbit.mp4).')
-          })
-        }}
-        onOpenGuide={() => {
-          setGuideOpen(true)
-          requestAnimationFrame(() => {
-            document.getElementById('tool-guide-content')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-          })
-        }}
-        onDismiss={() => setBannerDismissed(true)}
-      />
-    ) : null
 
-  const renderToolGuide = (tab: Tool) =>
-    activeTool && tab === activeTool.railTab ? (
-      <ToolGuideDrawer
-        tool={activeTool}
-        open={guideOpen}
-        onToggle={() => setGuideOpen((v) => !v)}
-        onNavigateTool={navigateTool}
-      />
-    ) : null
+  const exportJobs = m.jobs.filter((j) => j.source !== 'download')
+  const effectiveTimelineHeight = timelineCollapsed ? TIMELINE_COLLAPSED_HEIGHT : timelineHeight
 
   return (
     <main
-      className="dock-shell"
+      className="editor-shell"
       onDragOver={(ev) => {
         ev.preventDefault()
         drag(true)
@@ -439,367 +829,420 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         ingest([...ev.dataTransfer.files])
       }}
     >
-      <input
-        type="file"
-        ref={files}
-        hidden
-        multiple
-        accept="video/*,.mov,.mkv,.m4v,.ts"
-        onChange={(ev) => {
-          ingest([...(ev.target.files || [])])
-          ev.target.value = ''
-        }}
-      />
-      <header>
-        <Brand />
-        <i />
-        <button className="project" title="Project media" onClick={() => tool('Media')}>
-          <span>{basename(asset.name)}</span>
-          <ChevronDown />
-        </button>
-        {asset.id === 'sample' && <span className="sample">Sample</span>}
-        <div className="spacer" />
-        <span className="gpu-pill" title="100% local processing via WebCodecs and WebGL2">
-          <span className="gpu-dot" aria-hidden="true" />
-          Local GPU · 0 MB Uploaded · Free 4K
-        </span>
-        <button className="local" title="Project and privacy" onClick={() => modal('settings')}>
-          <ShieldCheck />
-          Local project
-        </button>
-        <button className="secondary import" onClick={() => modal('import')}>
-          <Plus />
-          Import
-        </button>
-        <button className="primary export" onClick={() => showExport()}>
-          <ArrowUpFromLine />
-          Export
-        </button>
-      </header>
-      <nav aria-label="Editing tools">
-        {(Object.keys(tools) as Tool[]).map((s) => {
-          const Glyph = tools[s]
-          const isBrowser = isToolBrowserTab(s)
-          const isCurrent = isBrowser
-            ? browserOpen && browserTab === s && chosen === s
-            : inspectorOpen && inspectorTab === s && chosen === s
-          return (
-            <button
-              aria-expanded={isCurrent}
-              aria-controls={isBrowser ? 'tool-browser-panel' : 'inspector'}
-              className={isCurrent ? 'current' : ''}
-              key={s}
-              onClick={() => {
-                if (isBrowser) {
-                  if (browserOpen && browserTab === s && chosen === s) {
-                    dockRef.current?.closePanel('tool-browser')
-                    choose(inspectorTab)
-                  } else {
-                    openToolTab(s)
-                  }
-                } else {
-                  if (inspectorOpen && inspectorTab === s && chosen === s) {
-                    dockRef.current?.closePanel('inspector')
-                  } else {
-                    openToolTab(s)
-                  }
-                }
-              }}
-              title={s}
-            >
-              <Glyph />
-              <span>{s}</span>
-            </button>
-          )
-        })}
-        <div className="spacer" />
-        <button
-          type="button"
-          className={'icon rail-workspace-btn' + (workspaceOpen ? ' on' : '')}
-          data-workspace-trigger="true"
-          aria-label="Workspace layouts and panels"
-          aria-haspopup="menu"
-          aria-expanded={workspaceOpen}
-          title="Workspace presets & panel layout"
-          onClick={() => setWorkspaceOpen((v) => !v)}
+      {hiddenFileInput}
+
+      <header className="editor-topbar">
+        <div className="topbar-left">
+          <a
+            href="/"
+            className="editor-brand-link"
+            aria-label="Qlipix home"
+            onClick={(ev) => {
+              if (!extension) {
+                ev.preventDefault()
+                video.current?.pause()
+                exitToHome()
+              }
+            }}
+          >
+            <QlipixLogo size={18} />
+          </a>
+          <span className="editor-crumb-sep" aria-hidden="true">
+            /
+          </span>
+          <input
+            type="text"
+            aria-label="Project title"
+            className="topbar-title-input"
+            value={titleDraft}
+            onChange={(ev) => setTitleDraft(ev.target.value)}
+            onBlur={() => {
+              if (titleDraft.trim()) m.rename(titleDraft)
+              else setTitleDraft(basename(asset.name))
+            }}
+            onKeyDown={(ev) => {
+              if (ev.key === 'Enter') ev.currentTarget.blur()
+              if (ev.key === 'Escape') {
+                setTitleDraft(basename(asset.name))
+                ev.currentTarget.blur()
+              }
+            }}
+          />
+        </div>
+
+        <form
+          className="topbar-command"
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            runDirectorCommand(commandInput)
+          }}
         >
-          <Grid2x2 />
-        </button>
-        <Icon label="Keyboard shortcuts (?)" onClick={() => modal('help')}>
-          <Keyboard />
-        </Icon>
-        <Icon label="Project & privacy" onClick={() => modal('settings')}>
-          <Settings2 />
-        </Icon>
-      </nav>
-      <WorkspaceMenu
-        open={workspaceOpen}
-        activePreset={activePreset}
-        openPanels={openPanels}
-        showToolsLink={!extension}
-        onSelectPreset={(preset) => {
-          dockRef.current?.applyPreset(preset, {
-            inspectorTitle: 'Inspector · ' + inspectorTab,
-            toolBrowserTitle: browserTab,
-            openToolBrowser: browserOpen,
-          })
-          toast(
-            preset === 'default'
-              ? 'Applied Default Workspace.'
-              : preset === 'timeline-focus'
-                ? 'Applied Timeline Focus layout.'
-                : 'Applied Vertical / Shorts layout.',
-          )
-        }}
-        onTogglePanel={(id) => {
-          const title =
-            id === 'inspector'
-              ? 'Inspector · ' + inspectorTab
-              : id === 'tool-browser'
-                ? browserTab
-                : undefined
-          dockRef.current?.togglePanel(id, title)
-        }}
-        onResetLayout={() => {
-          dockRef.current?.resetLayout({
-            inspectorTitle: 'Inspector · ' + inspectorTab,
-            toolBrowserTitle: browserTab,
-            openToolBrowser: false,
-          })
-          choose(inspectorTab)
-          toast('Workspace layout reset to factory defaults.')
-        }}
-        onClose={() => setWorkspaceOpen(false)}
-      />
-      <DockWorkspace
-        ref={dockRef}
-        videoRef={video}
-        initialInspectorTitle={'Inspector · ' + inspectorTab}
-        initialToolBrowserTitle={browserTab}
-        initialOpenToolBrowser={isToolBrowserTab(initialRailTab)}
-        onPresetChange={setActivePreset}
-        onOpenPanelsChange={setOpenPanels}
-        onHostsReady={() => setWorkspaceReady(true)}
-        onPanelClosed={(id) => {
-          if (id === 'tool-browser' && isToolBrowserTab(chosen)) {
-            choose(inspectorTab)
-          }
-        }}
-        panels={{
-          preview: (
-            <Viewer
-              key={asset.id}
-              {...c}
-              moveCaptions={browserOpen && browserTab === 'Captions'}
-              video={video}
-              url={m.url}
-              step={step}
-              toggle={toggle}
-              playing={playing}
-              loop={loop}
-              setLoop={setLoop}
-              alphaPreview={alphaPreview}
-              setAlphaPreview={setAlphaPreview}
-              splitCompare={splitCompare}
-              setSplitCompare={setSplitCompare}
+          <TerminalWindow size={15} weight="regular" color="#7E8890" />
+          <input
+            ref={commandRef}
+            type="text"
+            aria-label="Ask AI to edit"
+            placeholder="Ask AI to edit..."
+            value={commandInput}
+            onChange={(ev) => setCommandInput(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === 'Escape') {
+                setCommandInput('')
+                ev.currentTarget.blur()
+              }
+            }}
+          />
+          <kbd>⌘K</kbd>
+        </form>
+
+        <div className="topbar-right">
+          <Icon
+            label="Toggle drawer (\)"
+            on={drawerOpen}
+            onClick={() => updateDrawerOpen((v) => !v)}
+          >
+            <SidebarSimple
+              size={18}
+              weight={drawerOpen ? 'duotone' : 'regular'}
+              color={drawerOpen ? '#F1F4F6' : '#7E8890'}
             />
-          ),
-          timeline: (
-            <Timeline
-              {...c}
-              undo={() => m.history(true)}
-              redo={() => m.history(false)}
-              canUndo={m.canUndo}
-              canRedo={m.canRedo}
-              split={() => save(true)}
-              mark={mark}
+          </Icon>
+          <Icon
+            label="Toggle timeline (T)"
+            on={!timelineCollapsed}
+            onClick={() => updateTimelineCollapsed((v) => !v)}
+          >
+            <Rows
+              size={18}
+              weight={!timelineCollapsed ? 'duotone' : 'regular'}
+              color={!timelineCollapsed ? '#F1F4F6' : '#7E8890'}
             />
-          ),
-          inspector: (
-            <aside
-              ref={inspectorRef}
-              aria-label={inspectorTab}
-              id="inspector"
-              className="dock-aside"
-              data-tool-target={activeTool?.inspectorTarget || ''}
-              key={inspectorTab + asset.id + (activeTool?.slug || '')}
-            >
-              {renderToolContextBanner(inspectorTab)}
-              {inspectorTab === 'Trim' && (
-                <Trim
-                  c={c}
-                  mark={mark}
-                  add={() => {
-                    save()
-                    if (!openPanels.includes('saved-clips')) {
-                      dockRef.current?.openOrFocusPanel('saved-clips')
-                    }
-                  }}
-                  showSavedClips={false}
-                  autoOpenPauses={activeTool?.inspectorTarget === 'pause-cuts'}
-                  autoOpenSpeedRamp={activeTool?.inspectorTarget === 'speed-ramp'}
-                  preview={previewRange}
+          </Icon>
+          <Icon label="Workspace & shortcuts" onClick={() => modal('command')}>
+            <Key size={18} weight="regular" color="#7E8890" />
+          </Icon>
+          <button type="button" className="topbar-ghost-btn" onClick={() => modal('import')}>
+            <Plus size={15} weight="regular" />
+            Import
+          </button>
+          <button
+            type="button"
+            className="topbar-export-btn"
+            onClick={() => showExport('MP4', null, 'export')}
+          >
+            <Export size={15} weight="regular" />
+            Export
+          </button>
+        </div>
+      </header>
+
+      <div className="editor-workspace" ref={workspaceRef}>
+        <nav className="editor-rail" aria-label="Tools">
+          {RAIL_TOOLS.map(({ id, label, icon: Glyph }) => {
+            const active = drawerOpen && railTab === id
+            return (
+              <button
+                key={id}
+                type="button"
+                className={'editor-rail-btn' + (active ? ' current' : '')}
+                aria-expanded={active}
+                aria-controls="editor-drawer"
+                title={label}
+                onClick={() => {
+                  if (active) {
+                    updateDrawerOpen(false)
+                  } else {
+                    setRailTab(id)
+                    updateDrawerOpen(true)
+                  }
+                }}
+              >
+                <Glyph
+                  size={18}
+                  weight={active ? 'duotone' : 'regular'}
+                  color={active ? '#F1F4F6' : '#7E8890'}
                 />
-              )}
-              {inspectorTab === 'Frame' && (
-                <Frame
-                  projects={m.projects}
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        <aside
+          id="editor-drawer"
+          className={
+            'editor-drawer' + (draggingV ? ' dragging' : '') + (!drawerOpen ? ' collapsed' : '')
+          }
+          style={{ width: drawerOpen ? drawerWidth : 0 }}
+          aria-label={railTab}
+          aria-hidden={!drawerOpen}
+        >
+          <div className="editor-drawer-inner">
+            {railTab === 'Media' && (
+              <>
+                <div className="panel-head">
+                  <h2>Media</h2>
+                </div>
+                <div className="tabs">
+                  <button
+                    type="button"
+                    aria-pressed={mediaSubTab === 'files'}
+                    className={mediaSubTab === 'files' ? 'on' : ''}
+                    onClick={() => setMediaSubTab('files')}
+                  >
+                    Files
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mediaSubTab === 'links'}
+                    className={mediaSubTab === 'links' ? 'on' : ''}
+                    onClick={() => setMediaSubTab('links')}
+                  >
+                    Links
+                  </button>
+                </div>
+                {mediaSubTab === 'files' ? (
+                  <Media
+                    c={c}
+                    projects={m.projects}
+                    pick={pick}
+                    open={(id) => {
+                      video.current?.pause()
+                      m.open(id)
+                        .then(() => setRailTab('Trim'))
+                        .catch((err) => toast(String(err)))
+                    }}
+                    erase={(id) => {
+                      erase(id)
+                      modal('delete')
+                    }}
+                  />
+                ) : (
+                  <Downloads
+                    work={m.work}
+                    c={c}
+                    ingest={ingest}
+                    jobs={m.jobs}
+                    erase={m.removeJob}
+                    refresh={m.refresh}
+                  />
+                )}
+              </>
+            )}
+
+            {railTab === 'Trim' && (
+              <Trim c={c} mark={mark} add={() => save(false)} preview={previewRange} />
+            )}
+
+            {railTab === 'Captions' && (
+              <Captions
+                key={asset.id + (captionsInitialTab || '')}
+                c={c}
+                file={m.getFile}
+                work={m.work}
+                initialTab={captionsInitialTab}
+              />
+            )}
+
+            {railTab === 'Clips' && (
+              <>
+                <div className="panel-head">
+                  <h2>Clips</h2>
+                </div>
+                <SavedClips c={c} preview={previewRange} />
+              </>
+            )}
+
+            {railTab === 'Frame' && <Frame projects={m.projects} c={c} />}
+
+            {railTab === 'Color' && (
+              <>
+                <div className="panel-head">
+                  <h2>Color</h2>
+                </div>
+                <ColorStudioPanel
                   c={c}
-                  autoOpenColorStudio={activeTool?.inspectorTarget === 'color-studio'}
                   splitCompare={splitCompare}
                   onToggleSplitCompare={(next) =>
                     setSplitCompare((prev) => (typeof next === 'boolean' ? next : !prev))
                   }
                 />
-              )}
-              {renderToolGuide(inspectorTab)}
-            </aside>
-          ),
-          'saved-clips': (
-            <aside aria-label="Saved clips" id="saved-clips-panel" className="dock-aside saved-clips-aside">
-              <SavedClips c={c} preview={previewRange} />
-            </aside>
-          ),
-          'tool-browser': (
-            <aside
-              aria-label={browserTab}
-              id="tool-browser-panel"
-              className="dock-aside tool-browser-aside"
-              data-tool-target={activeTool?.inspectorTarget || ''}
-              key={browserTab + asset.id + (activeTool?.slug || '')}
-            >
-              {renderToolContextBanner(browserTab)}
-              {browserTab === 'Downloads' && (
-                <Downloads
-                  work={m.work}
-                  c={c}
-                  ingest={ingest}
-                  jobs={m.jobs}
-                  erase={m.removeJob}
-                  refresh={m.refresh}
-                />
-              )}
-              {browserTab === 'Media' && (
-                <Media
-                  c={c}
-                  projects={m.projects}
-                  pick={pick}
-                  open={(id) => {
-                    video.current?.pause()
-                    m.open(id)
-                      .then(() => tool('Trim'))
-                      .catch((e) => toast(String(e)))
-                  }}
-                  erase={(id) => {
-                    erase(id)
-                    modal('delete')
-                  }}
-                />
-              )}
-              {browserTab === 'Audio' && (
-                <AudioPanel c={c} file={m.getFile} work={m.work} extract={() => showExport('M4A')} />
-              )}
-              {browserTab === 'Captions' && (
-                <Captions
+              </>
+            )}
+
+            {railTab === 'Audio' && (
+              <AudioPanel c={c} file={m.getFile} work={m.work} extract={() => showExport('M4A')} />
+            )}
+
+            {railTab === 'Director' && (
+              <>
+                <div className="panel-head">
+                  <h2>AI Director</h2>
+                </div>
+                <section className="panel-section" aria-label="Quick edits">
+                  <span className="section-title">Quick actions</span>
+                  <div className="director-actions">
+                    {[
+                      { label: 'Frame 9:16', cmd: '9:16' },
+                      { label: 'Frame 16:9', cmd: '16:9' },
+                      { label: 'Kodak 500T', cmd: 'kodak' },
+                      { label: 'Whip ramp', cmd: 'whip' },
+                      { label: 'Slow motion', cmd: 'slow' },
+                      { label: 'Split at head', cmd: 'split' },
+                    ].map((act) => (
+                      <button
+                        key={act.label}
+                        type="button"
+                        className="director-chip"
+                        onClick={() => runDirectorCommand(act.cmd)}
+                      >
+                        <Lightning size={13} weight="regular" />
+                        {act.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <Highlights
                   c={c}
                   file={m.getFile}
                   work={m.work}
-                  autoOpenKinetic={activeTool?.inspectorTarget === 'kinetic-captions'}
+                  onDone={() => setRailTab('Clips')}
                 />
-              )}
-              {browserTab === 'AI Clips' && <Highlights c={c} file={m.getFile} work={m.work} />}
-              {browserTab === 'Exports' && (
-                <Exports
-                  retry={m.retry}
-                  jobs={m.jobs.filter((j) => j.source !== 'download')}
-                  erase={m.removeJob}
-                  c={c}
-                  onLaunchPreset={(preset) => showExport(preset.format, preset)}
-                  onOpenDialog={() => showExport('MP4', null)}
-                  alphaPreview={alphaPreview}
-                  onToggleAlphaPreview={() => setAlphaPreview((v) => !v)}
-                />
-              )}
-              {renderToolGuide(browserTab)}
-            </aside>
-          ),
-        }}
-      />
+              </>
+            )}
+          </div>
+        </aside>
+
+        {drawerOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize tool drawer"
+            className={'splitter-v' + (draggingV ? ' dragging' : '')}
+            onPointerDown={startVerticalResize}
+            onDoubleClick={() => {
+              setDrawerWidth(DRAWER_DEFAULT)
+              writeStorage('flash-clip-drawer-width', String(DRAWER_DEFAULT))
+            }}
+          />
+        )}
+
+        <div className="editor-main" ref={mainRef}>
+          <Viewer
+            key={asset.id}
+            {...c}
+            stageRef={viewerRef}
+            moveCaptions={drawerOpen && railTab === 'Captions'}
+            video={video}
+            url={m.url}
+            toggle={toggle}
+            playing={playing}
+            speed={+speed}
+            stageZoom={stageZoom}
+            onToggleZoom={() => setStageZoom((z) => (z === 'fit' ? '100' : 'fit'))}
+            onQuickAspect={(ratio) => m.patch({ frame: { ...e.frame, ratio } })}
+            onFullscreen={toggleFullscreen}
+            alphaPreview={alphaPreview}
+            splitCompare={splitCompare}
+            setSplitCompare={setSplitCompare}
+          />
+
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize timeline"
+            className={'splitter-h' + (draggingH ? ' dragging' : '')}
+            onPointerDown={startHorizontalResize}
+            onDoubleClick={() => {
+              updateTimelineCollapsed(false)
+              setTimelineHeight(TIMELINE_DEFAULT)
+              writeStorage('flash-clip-timeline-height', String(TIMELINE_DEFAULT))
+            }}
+          />
+
+          <Timeline
+            {...c}
+            height={effectiveTimelineHeight}
+            collapsed={timelineCollapsed}
+            dragging={draggingH}
+            playing={playing}
+            toggle={toggle}
+            speed={speed}
+            onCycleSpeed={cycleSpeed}
+            onFullscreen={toggleFullscreen}
+            undo={() => m.history(true)}
+            redo={() => m.history(false)}
+            canUndo={m.canUndo}
+            canRedo={m.canRedo}
+            split={() => save(true)}
+            mark={mark}
+          />
+        </div>
+      </div>
+
       {popup === 'import' && (
         <ImportDialog
           c={c}
           submit={(url) => ingest([url])}
           pick={pick}
           record={() => modal('record')}
-          onSample={() => {
-            modal(null)
-            video.current?.pause()
-            void m.loadSample(Boolean(activeTool?.sampleWithCaptions)).then(() => {
-              toast('Loaded sample project (Lunar Orbit.mp4).')
-            })
-          }}
         />
       )}
+
       {popup === 'export' && (
         <ExportDialog
           c={c}
           initial={format}
           initialPreset={exportPreset}
+          initialTab={exportInitialTab}
+          jobs={exportJobs}
+          retry={m.retry}
+          erase={m.removeJob}
+          alphaPreview={alphaPreview}
+          onToggleAlphaPreview={() => setAlphaPreview((v) => !v)}
           submit={(s) => {
             setExportPreset(null)
             modal(null)
-            tool('Exports')
-            void m.output(s)
+            void Promise.resolve(m.output(s)).then(() => {
+              setExportInitialTab('history')
+              modal('export')
+            })
           }}
         />
       )}
+
       {popup === 'record' && <Record c={c} importFile={(f) => ingest([f])} />}
-      {popup === 'help' && <Help close={() => modal(null)} />}
-      {popup === 'settings' && <Settings c={c} />}
+      {(popup === 'command' || popup === 'help' || popup === 'settings') && <CommandMenu c={c} />}
+
       {popup === 'delete' && (
         <Modal close={() => modal(null)} title="Delete project?">
-          <p>
-            This removes the local video and all its edits. Exported files are kept. Interrupted exports and
-            overlays using this source will lose access to it.
-          </p>
           <button
+            type="button"
             className="primary wide"
             onClick={() => {
               modal(null)
               void m.erase(eraseId)
             }}
           >
-            Delete local project
+            Delete
           </button>
         </Modal>
       )}
-      {m.busy && (
-        <Modal title={m.busy.status} close={m.cancel}>
-          <div className="row">
-            <LoaderCircle className="spin" />
-            {m.busy.fraction !== undefined && (
-              <>
-                <progress aria-label={m.busy.status} max="1" value={m.busy.fraction} />
-                {Math.round(m.busy.fraction * 100)}%
-              </>
-            )}
-          </div>
-          <p>Keep this tab open while processing.</p>
-          <button className="secondary wide" onClick={m.cancel}>
-            Cancel
-          </button>
-        </Modal>
-      )}
+
+      {busyModal}
+
       {drop && (
         <div className="drag">
-          <Film />
-          Drop video files to import
+          <FilmSlate size={28} weight="regular" />
+          <span>Drop video to import</span>
         </div>
       )}
+
       {m.saveError && (
         <section className="save-warning" role="alert">
           <strong>{m.saveError}</strong>
           <button
+            type="button"
             className="secondary"
             onClick={() =>
               download(
@@ -811,24 +1254,18 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             Save edit list
           </button>
           <button
+            type="button"
             className="secondary"
             onClick={() => {
-              if (window.confirm('Discard the unsaved edits in this tab and open the latest saved version?'))
-                void m.discardChanges()
+              if (window.confirm('Reload saved version?')) void m.discardChanges()
             }}
           >
-            Reload saved
+            Reload
           </button>
         </section>
       )}
-      {message && (
-        <div role="status" className="toast">
-          {message}
-          <Icon label="Dismiss" onClick={() => notify('')}>
-            <X />
-          </Icon>
-        </div>
-      )}
+
+      {toastBanner}
     </main>
   )
 }

@@ -306,7 +306,7 @@ export function applyWorkspacePreset(
     return
   }
 
-  // Default Workspace: Exact Flash Clip layout
+  // Default Workspace: Exact Qlipix layout
   // Center-Top: Preview Player | Center-Bottom: Timeline | Top-Right: Inspector | Bottom-Right: Saved Clips
   const preview = api.addPanel({
     id: 'preview',

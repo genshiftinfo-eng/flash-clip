@@ -1,21 +1,7 @@
 import { LayerPreview } from './Layer'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import {
-  Layers,
-  Maximize,
-  MoveHorizontal,
-  Pause,
-  Play,
-  SkipBack,
-  SkipForward,
-  StepBack,
-  StepForward,
-  Volume2,
-  VolumeX,
-  Repeat,
-  Columns2,
-} from 'lucide-react'
-import { dimensions, place, time, clamp } from '../../../packages/shared/model'
+import { ArrowsLeftRight, Columns } from '@phosphor-icons/react'
+import { clamp, dimensions, place } from '../../../packages/shared/model'
 import { active, overlay } from '../../../packages/caption-engine'
 import { loadStoredCustomFont } from '../../../packages/caption-engine/customFonts'
 import { read } from '../../../packages/storage'
@@ -27,7 +13,7 @@ import {
   isColorGradeActive,
   loadStoredCubeLut,
 } from '../../../packages/media-core/colorStudio'
-import { Icon, Select, type Controls } from './common'
+import type { Controls } from './common'
 
 type VideoWithRVFC = HTMLVideoElement & {
   requestVideoFrameCallback?: (cb: (now: number, meta: unknown) => void) => number
@@ -35,49 +21,50 @@ type VideoWithRVFC = HTMLVideoElement & {
 }
 
 type Props = Controls & {
+  stageRef: RefObject<HTMLElement | null>
   video: RefObject<HTMLVideoElement | null>
   moveCaptions: boolean
   url: string
-  step: (n: number) => void
   toggle: () => void
   playing: boolean
-  loop: boolean
-  setLoop: (b: boolean) => void
+  speed: number
+  stageZoom: 'fit' | '100'
+  onToggleZoom: () => void
+  onQuickAspect: (ratio: '16:9' | '9:16') => void
+  onFullscreen: () => void
   alphaPreview?: boolean
-  setAlphaPreview?: (b: boolean) => void
   splitCompare?: boolean
   setSplitCompare?: (b: boolean) => void
 }
+
 export function Viewer({
+  stageRef,
   video,
   moveCaptions,
   asset,
   url,
   e,
   t,
-  seek,
   set,
-  step,
   toggle,
   playing,
-  loop,
-  setLoop,
+  speed,
+  stageZoom,
+  onToggleZoom,
+  onQuickAspect,
+  onFullscreen,
   alphaPreview = false,
-  setAlphaPreview,
   splitCompare = false,
   setSplitCompare,
   toast,
 }: Props) {
-  const root = useRef<HTMLDivElement>(null),
-    canvas = useRef<HTMLCanvasElement>(null),
+  const canvas = useRef<HTMLCanvasElement>(null),
     glCanvas = useRef<HTMLCanvasElement>(null),
     compositorRef = useRef<WebGL2Compositor | null>(null)
-  const [speed, rate] = useState('1'),
-    [loaded, ready] = useState(false),
+  const [loaded, ready] = useState(false),
     [glActive, setGlActive] = useState(false),
     [wipePos, setWipePos] = useState(0.5),
     [lutVersion, setLutVersion] = useState(0),
-    [compact, setCompact] = useState(false),
     [resizeTick, setResizeTick] = useState(0)
   const { info } = asset
   const { w, h } = dimensions(info, e.frame),
@@ -105,7 +92,7 @@ export function Viewer({
     motionBlur,
     speedRamp: e.speedRamp,
     range: e.range,
-    baseSpeed: +speed,
+    baseSpeed: speed,
     duckEnvelope,
     duration: info.duration,
     colorGrade: e.colorGrade,
@@ -123,7 +110,7 @@ export function Viewer({
     motionBlur,
     speedRamp: e.speedRamp,
     range: e.range,
-    baseSpeed: +speed,
+    baseSpeed: speed,
     duckEnvelope,
     duration: info.duration,
     colorGrade: e.colorGrade,
@@ -134,7 +121,7 @@ export function Viewer({
   useEffect(() => {
     const v = video.current
     if (!v) return
-    const targetRate = clamp(rampSpeed * (+speed), 0.1, 8)
+    const targetRate = clamp(rampSpeed * speed, 0.1, 8)
     if (Math.abs(v.playbackRate - targetRate) > 0.01) {
       v.playbackRate = targetRate
     }
@@ -148,7 +135,6 @@ export function Viewer({
     }
   }, [speed, rampSpeed, e.speedRamp?.enabled, e.speedRamp?.preservePitch, duckEnvelope, info.duration, t, video, url])
 
-  // Mount & pre-compile Unified WebGL2 Compositor once per Viewer instance
   useEffect(() => {
     const el = glCanvas.current
     if (!el) return
@@ -179,7 +165,6 @@ export function Viewer({
     }
   }, [])
 
-  // Upload active 3D LUT (built-in film preset or user-uploaded .cube) onto GPU TEXTURE_3D
   useEffect(() => {
     const comp = compositorRef.current
     if (!comp || !glActive) return
@@ -209,7 +194,6 @@ export function Viewer({
     }
   }, [glActive, e.colorGrade?.enabled, e.colorGrade?.preset, e.colorGrade?.customLutId, e.colorGrade?.customLutName])
 
-  // Render frame into WebGL2 compositor on seek, edit changes, and playback frames
   useEffect(() => {
     const comp = compositorRef.current
     const v = video.current as VideoWithRVFC | null
@@ -302,27 +286,24 @@ export function Viewer({
   ])
 
   useEffect(() => {
-    const el = root.current
+    const el = stageRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     let raf = 0
     const bump = () => {
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
-        if (!root.current) return
-        setCompact(root.current.clientWidth < 500)
+        if (!stageRef.current) return
         setResizeTick((n) => (n + 1) & 1023)
       })
     }
     const ro = new ResizeObserver(bump)
     ro.observe(el)
-    window.addEventListener('flash-clip-panel-moved', bump)
     bump()
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
-      window.removeEventListener('flash-clip-panel-moved', bump)
     }
-  }, [])
+  }, [stageRef])
 
   useEffect(() => {
     const c = canvas.current!,
@@ -351,19 +332,59 @@ export function Viewer({
       }
     }
   }, [t, e])
-  const fullscreen = () =>
-    document.fullscreenElement
-      ? document.exitFullscreen()
-      : root.current?.requestFullscreen().catch(() => toast('Fullscreen is unavailable in this view.'))
+
   const ratio = w / h
+
   return (
-    <section className="viewer" ref={root} data-compact={compact ? 'true' : 'false'}>
-      <div className="stage">
+    <section className="viewer" ref={stageRef}>
+      <span className="stage-spec-hover" aria-hidden="true">
+        {w} × {h} · {+info.fps.toFixed(2)} fps
+      </span>
+      <div className="stage-micro-controls" aria-label="Stage view controls">
+        <button
+          type="button"
+          className={'stage-micro-btn' + (stageZoom === '100' ? ' on' : '')}
+          onClick={onToggleZoom}
+        >
+          {stageZoom === 'fit' ? 'Fit' : '100%'}
+        </button>
+        <button
+          type="button"
+          className={'stage-micro-btn' + (e.frame.ratio === '16:9' ? ' on' : '')}
+          onClick={() => onQuickAspect('16:9')}
+        >
+          16:9
+        </button>
+        <button
+          type="button"
+          className={'stage-micro-btn' + (e.frame.ratio === '9:16' ? ' on' : '')}
+          onClick={() => onQuickAspect('9:16')}
+        >
+          9:16
+        </button>
+        {setSplitCompare && gradeActive && (
+          <button
+            type="button"
+            className={'stage-micro-btn' + (splitCompare ? ' on' : '')}
+            aria-pressed={splitCompare}
+            onClick={() => setSplitCompare(!splitCompare)}
+          >
+            <Columns size={13} weight={splitCompare ? 'duotone' : 'regular'} />
+            Split
+          </button>
+        )}
+      </div>
+
+      <div className={'stage' + (stageZoom === '100' ? ' zoom-100' : '')}>
         <div
           className={'screen' + (alphaPreview ? ' alpha-stage' : '')}
-          style={{ aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }}
+          style={
+            stageZoom === '100'
+              ? { aspectRatio: String(ratio), width: w + 'px', maxHeight: 'none' }
+              : { aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }
+          }
           onClick={toggle}
-          onDoubleClick={fullscreen}
+          onDoubleClick={onFullscreen}
         >
           <video
             ref={video}
@@ -373,7 +394,7 @@ export function Viewer({
             preload="auto"
             onLoadedData={() => ready(true)}
             onError={() => {
-              if (url) toast('Playback is unsupported. Import a compatible source or convert the original.')
+              if (url) toast('Playback is unsupported in this browser.')
             }}
             style={{
               left: (x / w) * 100 + '%',
@@ -401,7 +422,7 @@ export function Viewer({
               layer={e.layer}
               t={t}
               playing={playing}
-              speed={+speed}
+              speed={speed}
               w={w}
               h={h}
             />
@@ -413,8 +434,8 @@ export function Viewer({
               onClick={(ev) => ev.stopPropagation()}
               onDoubleClick={(ev) => ev.stopPropagation()}
             >
-              <span className="wipe-tag left">BEFORE</span>
-              <span className="wipe-tag right">AFTER</span>
+              <span className="wipe-tag left">Before</span>
+              <span className="wipe-tag right">After</span>
               <div
                 className="wipe-handle"
                 role="slider"
@@ -443,7 +464,7 @@ export function Viewer({
                 }}
               >
                 <span className="wipe-knob">
-                  <MoveHorizontal />
+                  <ArrowsLeftRight size={14} weight="regular" />
                 </span>
               </div>
             </div>
@@ -451,7 +472,7 @@ export function Viewer({
           {moveCaptions && e.captions && active(e.words, t) >= 0 && (
             <div
               className="caption-drag"
-              title="Drag vertically to position captions"
+              title="Drag to position captions"
               style={{ top: e.position + '%' }}
               onDoubleClick={(ev) => ev.stopPropagation()}
               onClick={(ev) => ev.stopPropagation()}
@@ -466,69 +487,6 @@ export function Viewer({
               }}
             />
           )}
-        </div>
-      </div>
-      <div className="transport">
-        <div className="times">
-          <b>{time(t).slice(0, -1)}</b>
-          <span>/</span>
-          {time(info.duration).slice(0, -1)}
-        </div>
-        <div className="playback">
-          <Icon label="Go to in point (Home)" onClick={() => seek(e.range.start)}>
-            <SkipBack fill="currentColor" />
-          </Icon>
-          <Icon label="Previous frame (←)" onClick={() => step(-1)}>
-            <StepBack fill="currentColor" />
-          </Icon>
-          <Icon label={playing ? 'Pause (Space)' : 'Play (Space)'} className="play" onClick={toggle}>
-            {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-          </Icon>
-          <Icon label="Next frame (→)" onClick={() => step(1)}>
-            <StepForward fill="currentColor" />
-          </Icon>
-          <Icon label="Go to out point (End)" onClick={() => seek(e.range.end)}>
-            <SkipForward fill="currentColor" />
-          </Icon>
-        </div>
-        <div className="view-actions">
-          <Icon
-            disabled={!info.audio}
-            label={e.muted ? 'Unmute (M)' : 'Mute (M)'}
-            onClick={() => set({ muted: !e.muted })}
-          >
-            {e.muted ? <VolumeX /> : <Volume2 />}
-          </Icon>
-          <Select
-            label="Playback speed"
-            options={{ '0.25': '0.25×', '0.5': '0.5×', '1': '1×', '1.5': '1.5×', '2': '2×' }}
-            value={speed}
-            change={rate}
-          />
-          {setSplitCompare && gradeActive && (
-            <Icon
-              label="Split-screen Before / After compare"
-              on={splitCompare}
-              onClick={() => setSplitCompare(!splitCompare)}
-            >
-              <Columns2 />
-            </Icon>
-          )}
-          {setAlphaPreview && (
-            <Icon
-              label="Preview transparent alpha overlay"
-              on={alphaPreview}
-              onClick={() => setAlphaPreview(!alphaPreview)}
-            >
-              <Layers />
-            </Icon>
-          )}
-          <Icon label="Loop selection (L)" on={loop} onClick={() => setLoop(!loop)}>
-            <Repeat />
-          </Icon>
-          <Icon label="Fullscreen" onClick={fullscreen}>
-            <Maximize />
-          </Icon>
         </div>
       </div>
     </section>

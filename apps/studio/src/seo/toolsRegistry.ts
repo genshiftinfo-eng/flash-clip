@@ -32,17 +32,17 @@ export interface ToolEntry {
   relatedSlugs: string[]
 }
 
-export const SITE_NAME = 'Flash Clip Studio'
-export const SITE_DEFAULT_TITLE = 'Flash Clip Studio — Local GPU Video Editor, 4K60 Export & Captions'
+export const SITE_NAME = 'Qlipix'
+export const SITE_DEFAULT_TITLE = 'Qlipix — AI-First Video Studio in Your Browser'
 export const SITE_DEFAULT_DESCRIPTION =
-  'Trim, reframe, caption, color grade, and export 4K 60fps video 100% locally in your browser. Zero uploads, zero watermarks, hardware WebCodecs.'
+  'AI-first 4K video studio in your browser. Edit, caption, grade, and export locally with zero uploads or watermarks.'
 
 export const TOOLS_REGISTRY: readonly ToolEntry[] = [
   {
     slug: 'free-4k-60fps-video-exporter-no-watermark',
     name: 'Free 4K 60fps & Alpha Video Exporter',
     shortName: '4K60 & Alpha Export',
-    title: 'Free 4K 60fps Video Exporter (No Watermark) | Flash Clip',
+    title: 'Free 4K 60fps Video Exporter (No Watermark) | Qlipix',
     description:
       'Export 4K 60fps MP4 (H.264/HEVC) and transparent alpha WebM (VP9) videos locally with hardware WebCodecs. Zero uploads, zero watermarks, no login.',
     keywords: [
@@ -60,7 +60,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Load your video locally',
-        text: 'Drop any MP4, MOV, MKV, or WebM clip into Flash Clip Studio or click Load sample project. Media never leaves your device.',
+        text: 'Drop any MP4, MOV, MKV, or WebM clip into Qlipix Studio or click Load sample project. Media never leaves your device.',
       },
       {
         name: 'Select resolution, FPS, and codec',
@@ -68,7 +68,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
       },
       {
         name: 'Render and download directly',
-        text: 'Flash Clip streams encoded chunks through OPFS on your device and validates tracks before instant local download.',
+        text: 'Qlipix streams encoded chunks through OPFS on your device and validates tracks before instant local download.',
       },
     ],
     benefits: [
@@ -79,7 +79,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     ],
     faqs: [
       {
-        q: 'Does Flash Clip upload my 4K footage to a server?',
+        q: 'Does Qlipix upload my 4K footage to a server?',
         a: 'No. Decoding, compositing, and muxing run 100% locally inside a browser Web Worker using WebCodecs and WebGL2. Zero megabytes are uploaded.',
       },
       {
@@ -88,7 +88,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
       },
       {
         q: 'Which formats and codecs are supported?',
-        a: 'Flash Clip supports MP4 (H.264 / HEVC), WebM (VP9 including alpha overlays), fast stream copy MP4, M4A (AAC), and WAV (PCM).',
+        a: 'Qlipix supports MP4 (H.264 / HEVC), WebM (VP9 including alpha overlays), fast stream copy MP4, M4A (AAC), and WAV (PCM).',
       },
     ],
     relatedSlugs: ['video-trimmer', 'kinetic-animated-captions-maker', 'analog-film-halation-3d-lut-color-grading'],
@@ -97,7 +97,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'kinetic-animated-captions-maker',
     name: 'Kinetic Animated Captions Maker',
     shortName: 'Kinetic Captions',
-    title: 'Kinetic Animated Captions Maker Free Online | Flash Clip',
+    title: 'Kinetic Animated Captions Maker Free Online | Qlipix',
     description:
       'Create word-by-word kinetic animated subtitles, neon highlight boxes, and custom local font captions synced frame-for-frame to 60fps export.',
     keywords: [
@@ -136,7 +136,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     faqs: [
       {
         q: 'Why do exported captions match the preview frame-for-frame?',
-        a: 'Flash Clip renders captions using stateless mathematical functions of the exact media timestamp rather than CSS animations or timers.',
+        a: 'Qlipix renders captions using stateless mathematical functions of the exact media timestamp rather than CSS animations or timers.',
       },
       {
         q: 'Can I transcribe speech without paying for an API key?',
@@ -153,7 +153,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'curve-speed-ramp-motion-blur-editor',
     name: 'Curve Speed Ramp & Optical Motion Blur',
     shortName: 'Curve Speed Ramp',
-    title: 'Online Curve Speed Ramp & Motion Blur Editor | Flash Clip',
+    title: 'Online Curve Speed Ramp & Motion Blur Editor | Qlipix',
     description:
       'Build smooth Bezier velocity speed ramps (0.1x to 8x) with pitch-preserved audio and GPU optical shutter motion blur right in your browser.',
     keywords: [
@@ -191,7 +191,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     faqs: [
       {
         q: 'Does speed ramping distort the audio pitch?',
-        a: 'With pitch preservation enabled, Flash Clip uses time-stretching DSP so slowed or sped-up clips retain their natural musical key and voice pitch.',
+        a: 'With pitch preservation enabled, Qlipix uses time-stretching DSP so slowed or sped-up clips retain their natural musical key and voice pitch.',
       },
       {
         q: 'How does optical shutter motion blur work in the browser?',
@@ -204,7 +204,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'auto-beat-sync-audio-ducking-editor',
     name: 'Auto Beat-Sync & Sidechain Audio Ducking',
     shortName: 'Beat Sync & Ducking',
-    title: 'Auto Beat Detection & Audio Ducking Editor | Flash Clip',
+    title: 'Auto Beat Detection & Audio Ducking Editor | Qlipix',
     description:
       'Detect exact BPM and beat markers on your timeline with magnetic snapping, plus automatic sidechain audio ducking for voiceovers locally.',
     keywords: [
@@ -255,7 +255,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'analog-film-halation-3d-lut-color-grading',
     name: 'Analog Film Halation, Bloom & 3D LUT Studio',
     shortName: 'Halation & 3D LUTs',
-    title: 'Apply .CUBE 3D LUT & Analog Film Halation Online | Flash Clip',
+    title: 'Apply .CUBE 3D LUT & Analog Film Halation Online | Qlipix',
     description:
       'Grade video with hardware-accelerated WebGL2 3D .cube LUTs, physically modeled analog film halation, highlight bloom, and split-screen compare.',
     keywords: [
@@ -293,7 +293,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     faqs: [
       {
         q: 'Which .cube LUT sizes are supported?',
-        a: 'Flash Clip supports standard 17x17x17, 33x33x33, and 65x65x65 Adobe IRIDAS .cube 3D LUT files with native WebGL2 hardware interpolation.',
+        a: 'Qlipix supports standard 17x17x17, 33x33x33, and 65x65x65 Adobe IRIDAS .cube 3D LUT files with native WebGL2 hardware interpolation.',
       },
       {
         q: 'What is analog film halation?',
@@ -306,7 +306,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'video-trimmer',
     name: 'Frame-Accurate Video Trimmer & Sequence Builder',
     shortName: 'Video Trimmer',
-    title: 'Frame-Accurate Local Video Trimmer & Splitter | Flash Clip',
+    title: 'Frame-Accurate Local Video Trimmer & Splitter | Qlipix',
     description:
       'Trim, split, reorder, and join video clips to the exact frame locally in your browser with waveform preview, keyboard shortcuts, and fast copy.',
     keywords: [
@@ -324,7 +324,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Drop video onto the timeline',
-        text: 'Flash Clip builds thumbnails and a 2048-bin audio waveform locally in seconds.',
+        text: 'Qlipix builds thumbnails and a 2048-bin audio waveform locally in seconds.',
       },
       {
         name: 'Set In/Out points or split clips',
@@ -357,7 +357,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'cut-quiet-pauses',
     name: 'Cut Quiet Pauses & Automatic Silence Remover',
     shortName: 'Cut Quiet Pauses',
-    title: 'Automatic Silence Remover & Pause Cutter Online | Flash Clip',
+    title: 'Automatic Silence Remover & Pause Cutter Online | Qlipix',
     description:
       'Automatically detect and remove dead air and silent pauses from talking-head videos and podcasts locally using real audio peak analysis.',
     keywords: [
@@ -375,7 +375,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Open Cut quiet pauses in the Trim panel',
-        text: 'Flash Clip immediately analyzes the audio waveform peaks inside your selected range.',
+        text: 'Qlipix immediately analyzes the audio waveform peaks inside your selected range.',
       },
       {
         name: 'Adjust silence threshold and minimum pause',
@@ -395,7 +395,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     faqs: [
       {
         q: 'Will cutting pauses chop off the start or end of words?',
-        a: 'Flash Clip adds conservative breathing room padding on both sides of every detected speech segment so transitions stay natural.',
+        a: 'Qlipix adds conservative breathing room padding on both sides of every detected speech segment so transitions stay natural.',
       },
       {
         q: 'Can I review or delete individual cuts before exporting?',
@@ -408,7 +408,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     slug: 'ai-clips',
     name: 'Local Highlight & AI Clip Finder',
     shortName: 'AI Clips',
-    title: 'AI Video Clip Finder & Auto Reframe 9:16 | Flash Clip',
+    title: 'AI Video Clip Finder & Auto Reframe 9:16 | Qlipix',
     description:
       'Find high-energy highlight clips from long videos on-device using audio dynamics and transcript pacing, then auto-reframe to 9:16 vertical.',
     keywords: [
@@ -426,7 +426,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Import a long video or podcast',
-        text: 'Drop your recording into Flash Clip Studio and optionally generate a local Whisper transcript.',
+        text: 'Drop your recording into Qlipix Studio and optionally generate a local Whisper transcript.',
       },
       {
         name: 'Choose On device or optional AI provider',
@@ -434,7 +434,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
       },
       {
         name: 'Auto-reframe to 9:16 and export batch',
-        text: 'Flash Clip saves top segments to Saved clips and activates Auto horizontal subject tracking for vertical shorts.',
+        text: 'Qlipix saves top segments to Saved clips and activates Auto horizontal subject tracking for vertical shorts.',
       },
     ],
     benefits: [

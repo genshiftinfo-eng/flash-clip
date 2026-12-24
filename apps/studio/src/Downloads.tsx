@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, Check, Film, Music2, Trash2, FolderArchive } from 'lucide-react'
+import { DownloadSimple, FileArchive, FilmStrip, MusicNotes, Trash } from '@phosphor-icons/react'
 import { sitePattern, inspectMarkup, type Media } from '../../extension/detect'
 import { bytes } from '../../../packages/shared/model'
 import { download, read, type Job } from '../../../packages/storage'
@@ -12,8 +12,9 @@ export async function permission(links: string[]) {
   if (!extension) return
   const origins = [...new Set(links.map(sitePattern))]
   if (!(await chrome.permissions.request({ origins })))
-    throw Error('Access declined. Allow the selected media hosts or import local files.')
+    throw Error('Host permission declined.')
 }
+
 export function Downloads({
   work,
   c,
@@ -37,6 +38,7 @@ export function Downloads({
   const [sources, list] = useState<Media[]>([])
   const [picks, pick] = useState<string[]>([])
   const [errors, showErrors] = useState<string[]>([])
+
   useEffect(() => {
     if (extension || !['127.0.0.1', 'localhost'].includes(location.hostname)) return
     const ctrl = new AbortController()
@@ -52,10 +54,12 @@ export function Downloads({
       .catch(() => {})
     return () => ctrl.abort()
   }, [])
+
   const local = (url: string) => {
     const u = new URL(url)
     return u.protocol === 'https:' && !u.port && hosts.includes(u.hostname) && !/[.]m3u8$/i.test(u.pathname)
   }
+
   function reset(value: string) {
     write(value)
     showErrors([])
@@ -65,10 +69,12 @@ export function Downloads({
     qualities({})
     report('')
   }
+
   const completed = jobs.filter((j) => j.source === 'download' && j.size)
   const [fetching, loading] = useState(false)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
+
   async function check() {
     const ctrl = (pending.current = new AbortController())
     loading(true)
@@ -78,35 +84,34 @@ export function Downloads({
       await permission(links)
       const result = await inspectVariants(links[0], ctrl.signal)
       qualities(result)
-      if (!Object.keys(result).length)
-        report('Use automatic quality for this playlist. It may use separate audio.')
+      if (!Object.keys(result).length) report('Using automatic quality.')
     } catch (e) {
-      report(e instanceof Error ? e.message : 'Check playlist permissions.')
+      report(e instanceof Error ? e.message : 'Unable to read playlist.')
     } finally {
       loading(false)
     }
   }
+
   async function scan() {
     const ctrl = (pending.current = new AbortController())
     loading(true)
     reset(raw)
     try {
       const links = parseLinks(raw)
-      if (links.length !== 1) throw Error('Enter one page or feed link.')
+      if (links.length !== 1) throw Error('Enter one link.')
       await permission(links)
       const r = await fetchMedia(links[0], AbortSignal.any([ctrl.signal, AbortSignal.timeout(25000)]))
       const reader = r.body!.getReader()
       let markup = ''
       try {
         if (!/html|xml|rss|atom|text\/plain/i.test(r.headers.get('content-type') || ''))
-          throw Error('Use Fetch media for a direct file.')
+          throw Error('Use Fetch for a direct file.')
         const decoder = new TextDecoder()
         for (;;) {
           const { done, value } = await reader.read()
           if (done) break
           markup += decoder.decode(value, { stream: true })
-          if (markup.length > 4000000)
-            throw Error('Page is too large to scan in-browser. Paste a direct media or HLS link instead.')
+          if (markup.length > 4000000) throw Error('Page too large.')
         }
         markup += decoder.decode()
       } finally {
@@ -114,13 +119,12 @@ export function Downloads({
       }
       const { media } = inspectMarkup(markup, r.url)
       const found = media.filter((m) => !m.subtitle)
-      if (!found.length)
-        throw Error('No direct media files found on this page. Paste a direct MP4, WebM, or HLS (.m3u8) URL.')
+      if (!found.length) throw Error('No media found.')
       list(found)
     } catch (e) {
       report(
         e instanceof TypeError
-          ? 'This page blocked cross-origin reading. Paste a direct media link or import a local file.'
+          ? 'Cross-origin access blocked.'
           : e instanceof Error
             ? e.message
             : 'Unable to read page.',
@@ -129,6 +133,7 @@ export function Downloads({
       loading(false)
     }
   }
+
   async function start(useLocal = false) {
     showErrors([])
     report('')
@@ -139,19 +144,19 @@ export function Downloads({
     } catch (e) {
       return report(
         e instanceof TypeError
-          ? 'Use one complete HTTP or HTTPS link per line.'
+          ? 'Enter one URL per line.'
           : e instanceof Error
             ? e.message
-            : 'Check the links.',
+            : 'Check links.',
       )
     }
-    await work('Connecting to media', async (signal, progress) => {
+    await work('Fetching media', async (signal, progress) => {
       const failures: string[] = [],
         issues: string[] = []
       for (const [i, url] of urls.entries()) {
         signal.throwIfAborted()
         const prefix = urls.length > 1 ? i + 1 + ' / ' + urls.length + ' · ' : ''
-        progress(prefix + 'Checking source')
+        progress(prefix + 'Fetching')
         try {
           await saveMedia(url, signal, (s, f) => progress(prefix + s, f), useLocal && local(url))
         } catch (e) {
@@ -159,11 +164,11 @@ export function Downloads({
           failures.push(url)
           const issue =
             e instanceof TypeError
-              ? 'Host unavailable or cross-origin access blocked. Use a direct CORS-enabled URL or import a local file.'
+              ? 'Blocked or unavailable.'
               : e instanceof Error
                 ? e.message
-                : 'Source unavailable.'
-          issues.push('#' + (i + 1) + ' · ' + new URL(url).hostname + ' · ' + issue)
+                : 'Unavailable.'
+          issues.push(new URL(url).hostname + ' · ' + issue)
         } finally {
           await refresh()
         }
@@ -172,198 +177,169 @@ export function Downloads({
       choose('')
       qualities({})
       showErrors(issues)
-      if (failures.length) report(failures.length + ' failed. Failed links remain above for retry.')
-      else c.toast('Media tracks found. Save or edit below.')
+      if (failures.length) report(failures.length + ' failed.')
+      else c.toast('Saved on device.')
     })
   }
+
   return (
     <>
-      <h2 className="panel-title">Downloads</h2>
-      <p>Paste media links, one per line. Or scan a public page or podcast feed.</p>
-      {!extension && (
-        <div className="row demo-actions">
-          <button
-            className="mini"
-            disabled={fetching}
-            onClick={() => {
-              reset(
-                ['/examples/Orbit-360p.mp4', '/examples/Soundtrack.m4a']
-                  .map((path) => location.origin + path)
-                  .join('\n'),
-              )
-              choose('')
-              qualities({})
-              report('')
-            }}
-          >
-            Try sample batch
-          </button>
-          <button
-            className="mini"
-            disabled={fetching}
-            onClick={() => {
-              reset(location.origin + '/examples/orbit.m3u8')
-              choose('')
-              qualities({})
-              report('')
-            }}
-          >
-            Try HLS
-          </button>
-        </div>
-      )}
-      <textarea
-        className="links-input"
-        aria-label="Download links"
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        disabled={fetching}
-        placeholder="https://…"
-        value={raw}
-        onChange={(ev) => reset(ev.target.value)}
-      />
-      {raw.trim() &&
-        !raw.trim().includes('\n') &&
-        !sources.length &&
-        !/\.(mp4|m4a|mp3|wav|webm|m3u8|ogg|aac|mov|flac)(?:[?#]|$)/i.test(raw.trim()) && (
-          <button className="secondary wide" onClick={scan} disabled={fetching}>
-            {fetching ? 'Scanning…' : 'Scan page or feed'}
+      <div className="panel-section">
+        <textarea
+          aria-label="Media links"
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={fetching}
+          placeholder="https://…"
+          value={raw}
+          onChange={(ev) => reset(ev.target.value)}
+        />
+        {raw.trim() &&
+          !raw.trim().includes('\n') &&
+          !sources.length &&
+          !/\.(mp4|m4a|mp3|wav|webm|m3u8|ogg|aac|mov|flac)(?:[?#]|$)/i.test(raw.trim()) && (
+            <button type="button" className="secondary wide" onClick={scan} disabled={fetching}>
+              {fetching ? 'Scanning…' : 'Scan page'}
+            </button>
+          )}
+        {!!sources.length && (
+          <>
+            <div className="row">
+              <span className="section-title">Found ({sources.length})</span>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => pick(picks.length ? [] : sources.map((m) => m.url))}
+              >
+                {picks.length ? 'Clear' : 'All'}
+              </button>
+            </div>
+            <div className="feed-sources">
+              {sources.map((m) => {
+                const u = new URL(m.url)
+                return (
+                  <label key={m.url}>
+                    <input
+                      type="checkbox"
+                      checked={picks.includes(m.url)}
+                      onChange={(ev) =>
+                        pick(ev.target.checked ? [...picks, m.url] : picks.filter((x) => x !== m.url))
+                      }
+                    />
+                    <span>
+                      <strong>{m.label}</strong>
+                      <small>
+                        {u.hostname} · {m.quality || u.pathname.split('/').at(-1)}
+                      </small>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              className="primary wide"
+              disabled={!picks.length}
+              onClick={() => reset(picks.join('\n'))}
+            >
+              Use {picks.length} selected
+            </button>
+          </>
+        )}
+        {/^https?:\/\/[^\s]+\.m3u8(?:[?#][^\s]*)?$/i.test(raw.trim()) &&
+          (Object.keys(options).length ? (
+            <div>
+              <label>Quality</label>
+              <Select
+                label="Stream quality"
+                options={{ '': 'Automatic', ...options }}
+                value={quality}
+                change={choose}
+              />
+            </div>
+          ) : (
+            <button type="button" className="wide secondary" disabled={fetching} onClick={check}>
+              {fetching ? 'Checking…' : 'Check qualities'}
+            </button>
+          ))}
+        {!sources.length && (
+          <button type="button" className="wide primary" onClick={() => start()} disabled={!raw.trim() || fetching}>
+            <DownloadSimple size={15} weight="regular" />
+            Fetch
           </button>
         )}
-      {!!sources.length && (
-        <>
-          <div className="row">
-            <h3>Found {sources.length}</h3>
-            <button className="mini" onClick={() => pick(picks.length ? [] : sources.map((m) => m.url))}>
-              {picks.length ? 'Clear' : 'Select all'}
-            </button>
+        {message && <small role="alert">{message}</small>}
+        {!!errors.length && (
+          <div className="panel-section">
+            {errors.map((item) => (
+              <small key={item}>{item}</small>
+            ))}
           </div>
-          <div className="feed-sources">
-            {sources.map((m) => {
-              const u = new URL(m.url)
-              return (
-                <label key={m.url}>
-                  <input
-                    type="checkbox"
-                    checked={picks.includes(m.url)}
-                    onChange={(ev) =>
-                      pick(ev.target.checked ? [...picks, m.url] : picks.filter((x) => x !== m.url))
-                    }
-                  />
-                  <span>
-                    <strong>{m.label}</strong>
-                    <small>
-                      {u.hostname} · {m.quality || u.pathname.split('/').at(-1)}
-                    </small>
-                  </span>
-                </label>
-              )
-            })}
-          </div>
-          <button className="primary wide" disabled={!picks.length} onClick={() => reset(picks.join('\n'))}>
-            Use {picks.length} selected links
-          </button>
-        </>
-      )}
-      {/^https?:\/\/[^\s]+\.m3u8(?:[?#][^\s]*)?$/i.test(raw.trim()) &&
-        (Object.keys(options).length ? (
-          <>
-            <label>Quality</label>
-            <Select
-              label="Stream quality"
-              options={{ '': 'Automatic', ...options }}
-              value={quality}
-              change={choose}
-            />
-          </>
-        ) : (
-          <button className="wide secondary" disabled={fetching} onClick={check}>
-            {fetching ? 'Checking playlist…' : 'Check available qualities'}
-          </button>
-        ))}
-      {!sources.length && (
-        <button className="wide primary" onClick={() => start()} disabled={!raw.trim() || fetching}>
-          <ArrowDownToLine />
-          Fetch media
-        </button>
-      )}
-      {message && <p role="alert">{message}</p>}
-      {!!errors.length && (
-        <div className="link-errors">
-          {errors.map((item) => (
-            <p key={item}>{item}</p>
-          ))}
-        </div>
-      )}
-      {!!errors.length && parseLinks(raw).some(local) && (
-        <button className="secondary wide" onClick={() => start(true)} disabled={fetching}>
-          Retry with local helper
-        </button>
-      )}
-      {!!hosts.length && (
-        <p>Local helper enabled for {hosts.join(', ')}. Use Retry after a blocked HTTPS transfer.</p>
-      )}
-      <p>Only use authorized media. Files stay in this browser until you save or remove them.</p>
-      <hr />
-      <div className="row">
-        <h3>
-          On device <span className="badge">{completed.length}</span>
-        </h3>
-        {completed.length > 1 && (
-          <button
-            className="mini"
-            onClick={() => work('Creating ZIP', (signal, progress) => saveZip(completed, signal, progress))}
-          >
-            <FolderArchive />
-            Save ZIP
+        )}
+        {!!errors.length && parseLinks(raw).some(local) && (
+          <button type="button" className="secondary wide" onClick={() => start(true)} disabled={fetching}>
+            Retry locally
           </button>
         )}
       </div>
-      {!completed.length && (
-        <div className="empty">
-          <ArrowDownToLine />
-          <strong>No downloads yet</strong>
-          <p>Paste an authorized direct video, audio, or HLS (.m3u8) link above.</p>
-        </div>
-      )}
-      {completed.map((j) => (
-        <section className="job" key={j.id}>
-          <div className="row">
-            <strong title={j.name}>{j.name}</strong>
-            <Icon label="Remove download" onClick={() => erase(j)}>
-              <Trash2 />
-            </Icon>
-          </div>
-          <small>
-            {j.video ? <Film /> : <Music2 />} {bytes(j.size!)} · <Check /> Tracks found
-          </small>
-          <div className="row">
+
+      <div className="panel-section">
+        <div className="row">
+          <span className="section-title">On device</span>
+          {completed.length > 1 && (
             <button
-              className="secondary wide"
-              onClick={() =>
-                read(j.id)
-                  .then((blob) => download(blob, j.name))
-                  .catch(() => c.toast('File unavailable. Fetch the link again.'))
-              }
+              type="button"
+              className="mini"
+              onClick={() => work('Creating ZIP', (signal, progress) => saveZip(completed, signal, progress))}
             >
-              Save file
+              <FileArchive size={13} weight="regular" />
+              ZIP
             </button>
-            {j.video && (
+          )}
+        </div>
+        {!completed.length && <div className="empty-state">No downloads</div>}
+        {completed.map((j) => (
+          <div className="job-row" key={j.id}>
+            <div className="row">
+              <strong title={j.name}>{j.name}</strong>
+              <Icon label="Remove" onClick={() => erase(j)}>
+                <Trash size={15} weight="regular" />
+              </Icon>
+            </div>
+            <small>
+              {j.video ? <FilmStrip size={14} weight="regular" /> : <MusicNotes size={14} weight="regular" />}{' '}
+              {bytes(j.size!)}
+            </small>
+            <div className="row">
               <button
+                type="button"
                 className="secondary wide"
                 onClick={() =>
                   read(j.id)
-                    .then((blob) => ingest([new File([blob], j.name)]))
-                    .catch(() => c.toast('File unavailable. Fetch the link again.'))
+                    .then((blob) => download(blob, j.name))
+                    .catch(() => c.toast('File unavailable.'))
                 }
               >
-                Edit video
+                Save
               </button>
-            )}
+              {j.video && (
+                <button
+                  type="button"
+                  className="secondary wide"
+                  onClick={() =>
+                    read(j.id)
+                      .then((blob) => ingest([new File([blob], j.name)]))
+                      .catch(() => c.toast('File unavailable.'))
+                  }
+                >
+                  Open
+                </button>
+              )}
+            </div>
           </div>
-        </section>
-      ))}
+        ))}
+      </div>
     </>
   )
 }

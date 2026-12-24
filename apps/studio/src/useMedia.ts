@@ -204,6 +204,17 @@ export function useMedia(toast: (s: string) => void) {
     redoSet([])
     commit({ ...proj, modified: Date.now(), edit: { ...proj.edit, ...p } })
   }
+  function rename(nextBase: string) {
+    if (!last.current) return
+    const cleaned = safeName(nextBase.trim())
+    if (!cleaned) return
+    const proj = last.current
+    const extMatch = proj.asset.name.match(/(\.[^.]+)$/)
+    const ext = extMatch ? extMatch[1] : ''
+    const nextName = cleaned.endsWith(ext) ? cleaned : cleaned + ext
+    if (nextName === proj.asset.name) return
+    commit({ ...proj, modified: Date.now(), asset: { ...proj.asset, name: nextName } })
+  }
   function history(isUndo: boolean) {
     const from = isUndo ? undoStack : redoStack
     if (!project || !from.length) return
@@ -443,6 +454,7 @@ export function useMedia(toast: (s: string) => void) {
     open,
     loadSample,
     patch,
+    rename,
     history,
     canUndo: !!undoStack.length,
     canRedo: !!redoStack.length,

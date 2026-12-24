@@ -25,7 +25,7 @@ import { discover, sitePattern, type Media } from './detect'
 import type { Pending } from './background'
 async function command(msg: object) {
   const result = await chrome.runtime.sendMessage(msg)
-  if (!result?.ok) throw Error('The queue is unavailable. Reopen Flash Clip and try again.')
+  if (!result?.ok) throw Error('The queue is unavailable. Reopen Qlipix Clipper and try again.')
 }
 type Item = chrome.downloads.DownloadItem
 const manager = chrome.downloads
@@ -206,7 +206,7 @@ function Popup() {
   })
   const originals = visible.filter((m) => !playlist(m))
   return (
-    <main className="popup" aria-label="Flash Clip downloads">
+    <main className="popup" aria-label="Qlipix Clipper downloads">
       <div className="row">
         <Brand />
         <button className="secondary" onClick={() => studio()}>
@@ -439,7 +439,7 @@ function Popup() {
                   </Icon>
                 )}
                 {i.state === 'interrupted' && !i.canResume && (
-                  <Icon label="Retry" onClick={() => save({ url: i.url, label: 'Flash Clip', type: i.mime })}>
+                  <Icon label="Retry" onClick={() => save({ url: i.url, label: 'Qlipix', type: i.mime })}>
                     <RotateCcw />
                   </Icon>
                 )}
