@@ -768,7 +768,7 @@ svg {
   aspect-ratio: 16 / 10;
   border-radius: 12px;
   overflow: hidden;
-  background: #0d1115;
+  background: #eae3f8;
   transition: transform var(--dur-panel, 220ms) var(--ease-apple, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
@@ -1279,7 +1279,7 @@ svg {
   aspect-ratio: 16 / 10;
   border-radius: 12px;
   overflow: hidden;
-  background: #0d1115;
+  background: #eae3f8;
   display: block;
 }
 
@@ -3208,11 +3208,11 @@ svg {
 }
 
 .editor-shell .switch.enabled {
-  background: #f1f4f6;
+  background: var(--accent-solid);
 }
 
 .editor-shell .switch.enabled i {
-  background: #111417;
+  background: #ffffff;
   transform: translateX(14px);
 }
 
@@ -3462,12 +3462,12 @@ svg {
 }
 
 .screen.alpha-stage {
-  background-color: #16191d;
+  background-color: #f4f1fa;
   background-image:
-    linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+    linear-gradient(45deg, rgba(123, 73, 217, 0.1) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(123, 73, 217, 0.1) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(123, 73, 217, 0.1) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(123, 73, 217, 0.1) 75%);
   background-size: 18px 18px;
   background-position: 0 0, 0 9px, 9px -9px, -9px 0;
 }
@@ -3727,7 +3727,8 @@ svg {
   width: 100%;
   height: 88px;
   border-radius: 7px;
-  background: #0a0d10;
+  background: #f6f3fd;
+  border: 1px solid var(--border-subtle);
   display: block;
 }
 
@@ -3735,7 +3736,8 @@ svg {
   width: 100%;
   height: 120px;
   border-radius: 7px;
-  background: #090b0e;
+  background: #f6f3fd;
+  border: 1px solid var(--border-subtle);
   display: block;
 }
 
@@ -4195,8 +4197,8 @@ svg {
   width: 2px;
   height: 16px;
   border-radius: 1px;
-  background: #111417;
-  opacity: 0.65;
+  background: var(--accent-solid);
+  opacity: 0.85;
 }
 
 .selection .handle.start {
@@ -5965,8 +5967,8 @@ svg {
   gap: 6px;
   padding: 8px;
   border-radius: 8px;
-  background: #12151b;
-  border: 1px solid rgba(141, 181, 253, 0.3);
+  background: #ffffff;
+  border: 1px solid var(--border-interactive);
 }
 
 .social-replace-head {
