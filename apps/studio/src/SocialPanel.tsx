@@ -100,14 +100,23 @@ function TemplatePreviewCard({
   useEffect(() => {
     const el = stageRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
+    let raf = 0
     const measure = () => {
-      const nextW = Math.max(160, Math.round(el.clientWidth))
-      setStageW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev))
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const node = stageRef.current
+        if (!node) return
+        const nextW = Math.max(160, Math.round(node.clientWidth))
+        setStageW((prev) => (Math.abs(prev - nextW) > 2 ? nextW : prev))
+      })
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
   }, [])
 
   const paintAt = useCallback(

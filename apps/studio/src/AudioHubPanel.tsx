@@ -128,15 +128,15 @@ export function AudioHubPanel({
         if (!mounted) return;
         const inputs = devices.filter((d) => d.kind === 'audioinput');
         setMicDevices(inputs);
-        if (inputs.length > 0 && !selectedMicId) {
-          setSelectedMicId(inputs[0].deviceId);
+        if (inputs.length > 0) {
+          setSelectedMicId((prev) => prev || inputs[0].deviceId);
         }
       })
       .catch(() => {});
     return () => {
       mounted = false;
     };
-  }, [hubTab, selectedMicId]);
+  }, [hubTab]);
 
   useEffect(() => {
     return () => {

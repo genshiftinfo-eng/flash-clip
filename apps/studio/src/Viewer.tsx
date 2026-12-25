@@ -95,6 +95,7 @@ export function Viewer({
     [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 }),
     [hoverTransProgress, setHoverTransProgress] = useState(1),
     [segmenterReady, setSegmenterReady] = useState(false)
+  const lastLutKeyRef = useRef<string>('')
 
   const { info } = asset
   const { w, h } = dimensions(info, e.frame),
@@ -242,25 +243,35 @@ export function Viewer({
     const comp = compositorRef.current
     if (!comp || !glActive) return
     const g = effectiveColorGrade
-    if (!g?.enabled) {
+    const desiredKey = !g?.enabled
+      ? ''
+      : g.customLutId
+        ? 'custom:' + g.customLutId
+        : g.preset !== 'none'
+          ? 'preset:' + g.preset
+          : ''
+    if (!g?.enabled || desiredKey === '') {
       comp.setLut3D(null, '')
-      setLutVersion((v) => v + 1)
+      if (lastLutKeyRef.current !== '') {
+        lastLutKeyRef.current = ''
+        setLutVersion((v) => v + 1)
+      }
       return
     }
+    if (lastLutKeyRef.current === desiredKey) return
     let canceled = false
     if (g.customLutId) {
       void loadStoredCubeLut(g.customLutId, g.customLutName || 'Custom LUT', read).then((lut) => {
         if (!canceled && compositorRef.current === comp) {
-          comp.setLut3D(lut, 'custom:' + g.customLutId)
+          comp.setLut3D(lut, desiredKey)
+          lastLutKeyRef.current = desiredKey
           setLutVersion((v) => v + 1)
         }
       })
     } else if (g.preset !== 'none') {
       const lut = generatePresetLut3D(g.preset, 17)
-      comp.setLut3D(lut, 'preset:' + g.preset)
-      setLutVersion((v) => v + 1)
-    } else {
-      comp.setLut3D(null, '')
+      comp.setLut3D(lut, desiredKey)
+      lastLutKeyRef.current = desiredKey
       setLutVersion((v) => v + 1)
     }
     return () => {
@@ -314,7 +325,7 @@ export function Viewer({
           timeSec: v.currentTime || layout.timeSec,
         })
         if (ok && (v.readyState >= 2 || layout.alphaPreview)) {
-          setGlPainted(true)
+          setGlPainted((p) => (p ? p : true))
         }
         return
       }
@@ -337,7 +348,7 @@ export function Viewer({
     }
 
     const onMediaReady = () => {
-      if (v.readyState >= 2 && v.videoWidth > 0) ready(true)
+      if (v.readyState >= 2 && v.videoWidth > 0) ready((p) => (p ? p : true))
       drawCurrent()
     }
 
@@ -418,7 +429,11 @@ export function Viewer({
         const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
         const innerW = Math.max(0, Math.floor(target.clientWidth - padX))
         const innerH = Math.max(0, Math.floor(target.clientHeight - padY))
-        setStageBox((prev) => (prev.w === innerW && prev.h === innerH ? prev : { w: innerW, h: innerH }))
+        setStageBox((prev) =>
+          Math.abs(prev.w - innerW) <= 1 && Math.abs(prev.h - innerH) <= 1
+            ? prev
+            : { w: innerW, h: innerH },
+        )
       })
     }
     const ro = new ResizeObserver(measure)

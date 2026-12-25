@@ -8,12 +8,12 @@
     "node": ">=22.14"
   },
   "scripts": {
-    "dev": "sh -c '[ -f apps/studio/public/runtime/media.js ] && [ -f apps/studio/public/runtime/audio-analysis.js ] || npm run prepareAssets' && next dev apps/studio --webpack -p 3000 -H 0.0.0.0",
+    "dev": "sh -c 'rm -rf apps/studio/.next/cache apps/studio/.next/dev/cache apps/studio/out dist && ([ -f apps/studio/public/runtime/media.js ] && [ -f apps/studio/public/runtime/audio-analysis.js ] || npm run prepareAssets)' && NODE_OPTIONS='--max-old-space-size=1024' NEXT_TELEMETRY_DISABLED=1 next dev apps/studio --webpack -p 3000 -H 0.0.0.0",
     "check": "tsc --noEmit",
     "prepareAssets": "node scripts/assets.mjs",
     "assets:ingest": "node scripts/ingest-assets.mjs",
     "assets:deploy": "node scripts/upload-r2.mjs",
-    "build": "npm run prepareAssets && npm run check && next build apps/studio --webpack && node scripts/extension.mjs",
+    "build": "npm run prepareAssets && npm run check && next build apps/studio --webpack && node scripts/extension.mjs && rm -rf apps/studio/.next/cache",
     "test": "node --test tests/*.test.mjs",
     "preview": "node scripts/serve.mjs",
     "lint": "eslint apps packages",

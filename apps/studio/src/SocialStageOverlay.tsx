@@ -162,6 +162,9 @@ export function SocialStageOverlay({
     }
   }, [selectedClip, w, h])
 
+  const onCommitClipsRef = useRef(onCommitClips)
+  onCommitClipsRef.current = onCommitClips
+
   // Keyboard nudging & deletion for selected social overlay
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -186,19 +189,19 @@ export function SocialStageOverlay({
           x: clamp(sel.x + dx, 0.05, 0.95),
           y: clamp(sel.y + dy, 0.05, 0.95),
         })
-        onCommitClips(socialOverlayStore.getClips().map(serializeSocialClip))
+        onCommitClipsRef.current(socialOverlayStore.getClips().map(serializeSocialClip))
         setUiTick((n) => n + 1)
       } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
         if (!socialOverlayStore.getInspectorSession()) return
         ev.preventDefault()
         ev.stopPropagation()
         socialOverlayStore.deleteClip(sel.id)
-        onCommitClips(socialOverlayStore.getClips().map(serializeSocialClip))
+        onCommitClipsRef.current(socialOverlayStore.getClips().map(serializeSocialClip))
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [onCommitClips])
+  }, [])
 
   const beginTransformDrag = (ev: ReactPointerEvent, mode: DragMode, clip: SocialOverlayClip) => {
     ev.stopPropagation()

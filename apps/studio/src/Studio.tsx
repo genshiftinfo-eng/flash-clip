@@ -223,9 +223,13 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     void socialBrandKitStore.hydrate()
   }, [])
 
+  const lastSocialHydrationSigRef = useRef<string>('')
   useEffect(() => {
     let canceled = false
     const serialized = e?.socialOverlays ?? []
+    const sig = `${asset?.id ?? ''}::${JSON.stringify(serialized)}`
+    if (sig === lastSocialHydrationSigRef.current) return
+    lastSocialHydrationSigRef.current = sig
     void hydrateSocialOverlayClips(serialized, socialOverlayStore.getClips()).then((hydrated) => {
       if (!canceled) {
         socialOverlayStore.setClipsFromProject(hydrated)
@@ -1016,53 +1020,56 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     window.addEventListener('pointercancel', onEnd)
   }
 
-  useEffect(() => {
-    const key = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || !asset || !e || popup || m.busy) return
-      const k = ev.key.toLowerCase(),
-        mod = ev.ctrlKey || ev.metaKey
-      if (mod && k === 'k') {
-        ev.preventDefault()
-        commandRef.current?.focus()
-        commandRef.current?.select()
-        return
-      }
-      if (ev.target instanceof HTMLElement && ev.target.matches('input,textarea,select,[contenteditable]'))
-        return
-      if (mod) {
-        if (k === 'z') m.history(!ev.shiftKey)
-        else if (k === 'i') modal('import')
-        else if (k === 'e') showExport()
-        else return
-      } else if (k === '\\') {
-        updateDrawerOpen((v) => !v)
-      } else if (k === 't') {
-        updateTimelineCollapsed((v) => !v)
-      } else if (k === ' ') {
-        if (ev.target instanceof HTMLButtonElement && ev.target.matches(':focus-visible')) return
-        toggle()
-      } else if (k === 'arrowleft' || k === 'arrowright') {
-        if (ev.shiftKey) seek(t + (k === 'arrowleft' ? -5 : 5))
-        else step(k === 'arrowleft' ? -1 : 1)
-      } else if (k === 'i' || k === 'o') mark(k === 'i' ? 'start' : 'end')
-      else if (k === 'home' || k === 'end') seek(k === 'home' ? e.range.start : e.range.end)
-      else if (k === 'm' && asset.info.audio) m.patch({ muted: !e.muted })
-      else if (k === 'l') setLoop(!loop)
-      else if (k === 'a' || k === 's') save(k === 's')
-      else if (k === 'delete' || k === 'backspace') {
-        const selectedAudio = audioEngineStore.getSelectedClip()
-        if (!selectedAudio) return
-        audioEngineStore.deleteClip(selectedAudio.id)
-        audioScheduler.scheduleRebuildIfPlaying()
-        persistAudio()
-        toast('Removed audio clip.')
-      } else if (k === '?') modal('command')
-      else return
+  const keyHandlerRef = useRef<(ev: KeyboardEvent) => void>(() => {})
+  keyHandlerRef.current = (ev: KeyboardEvent) => {
+    if (ev.defaultPrevented || !asset || !e || popup || m.busy) return
+    const k = ev.key.toLowerCase(),
+      mod = ev.ctrlKey || ev.metaKey
+    if (mod && k === 'k') {
       ev.preventDefault()
+      commandRef.current?.focus()
+      commandRef.current?.select()
+      return
     }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  })
+    if (ev.target instanceof HTMLElement && ev.target.matches('input,textarea,select,[contenteditable]'))
+      return
+    if (mod) {
+      if (k === 'z') m.history(!ev.shiftKey)
+      else if (k === 'i') modal('import')
+      else if (k === 'e') showExport()
+      else return
+    } else if (k === '\\') {
+      updateDrawerOpen((v) => !v)
+    } else if (k === 't') {
+      updateTimelineCollapsed((v) => !v)
+    } else if (k === ' ') {
+      if (ev.target instanceof HTMLButtonElement && ev.target.matches(':focus-visible')) return
+      toggle()
+    } else if (k === 'arrowleft' || k === 'arrowright') {
+      if (ev.shiftKey) seek(t + (k === 'arrowleft' ? -5 : 5))
+      else step(k === 'arrowleft' ? -1 : 1)
+    } else if (k === 'i' || k === 'o') mark(k === 'i' ? 'start' : 'end')
+    else if (k === 'home' || k === 'end') seek(k === 'home' ? e.range.start : e.range.end)
+    else if (k === 'm' && asset.info.audio) m.patch({ muted: !e.muted })
+    else if (k === 'l') setLoop(!loop)
+    else if (k === 'a' || k === 's') save(k === 's')
+    else if (k === 'delete' || k === 'backspace') {
+      const selectedAudio = audioEngineStore.getSelectedClip()
+      if (!selectedAudio) return
+      audioEngineStore.deleteClip(selectedAudio.id)
+      audioScheduler.scheduleRebuildIfPlaying()
+      persistAudio()
+      toast('Removed audio clip.')
+    } else if (k === '?') modal('command')
+    else return
+    ev.preventDefault()
+  }
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => keyHandlerRef.current(ev)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const hiddenFileInput = (
     <input

@@ -571,9 +571,23 @@ export function Timeline(c: Props) {
 
   useEffect(() => {
     if (collapsed || !el.current) return
-    const observer = new ResizeObserver(() => measure(el.current?.clientWidth ?? 900))
+    let raf = 0
+    const syncWidth = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const next = Math.round(el.current?.clientWidth ?? 900)
+        if (next > 0) {
+          measure((prev) => (Math.abs(prev - next) > 1 ? next : prev))
+        }
+      })
+    }
+    const observer = new ResizeObserver(syncWidth)
     observer.observe(el.current)
-    return () => observer.disconnect()
+    syncWidth()
+    return () => {
+      cancelAnimationFrame(raf)
+      observer.disconnect()
+    }
   }, [collapsed])
 
   useEffect(() => {
