@@ -102,8 +102,8 @@ export function VisualsPanel({
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Visuals &amp; FX</h2>
+      <div className="panel-subbar">
+        <span className="panel-subbar-label">Effects &amp; Overlays</span>
         <Icon
           label="Reset visuals"
           onClick={() => {

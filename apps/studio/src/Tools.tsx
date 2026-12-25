@@ -16,8 +16,8 @@ import {
   FlipHorizontal,
   FlipVertical,
   FolderOpen,
-  Link as LinkIcon,
   MagnifyingGlassPlus,
+  Monitor,
   PencilSimple,
   Play,
   Plus,
@@ -546,8 +546,10 @@ export function Trim({
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Edit</h2>
+      <div className="panel-subbar">
+        <span className="panel-subbar-label">
+          {subTab === 'frame' ? 'Framing' : subTab === 'motion' ? 'Motion' : subTab === 'cutout' ? 'Cutout' : subTab === 'enhance' ? 'Enhance' : subTab === 'clips' ? 'Clips' : 'Range & Trim'}
+        </span>
         <Icon
           label={subTab === 'frame' ? 'Reset frame' : subTab === 'cutout' ? 'Reset cutout' : subTab === 'enhance' ? 'Reset cleanup' : 'Reset trim'}
           onClick={handleReset}
@@ -584,34 +586,29 @@ export function Trim({
         <>
           <div className="panel-section">
             <span className="section-title">Trim range</span>
-            {(['start', 'end'] as const).map((s) => (
-              <div className="scrub-time-row" key={s}>
-                <span className="scrub-time-label">{s === 'start' ? 'In' : 'Out'}</span>
-                <div className="scrub-time-right">
+            <div className="trim-io-grid">
+              {(['start', 'end'] as const).map((s) => (
+                <div className="trim-io-field" key={s}>
+                  <label>{s === 'start' ? 'In' : 'Out'}</label>
                   <Clock
-                    label={s + ' time'}
+                    label={s === 'start' ? 'In time' : 'Out time'}
                     value={r[s]}
                     min={s === 'start' ? 0 : Math.min(r.start + 1 / info.fps, info.duration)}
                     max={s === 'start' ? Math.max(0, r.end - 1 / info.fps) : info.duration}
                     onChange={(v) => change(s, v)}
+                    shortcutTag={s === 'start' ? 'I' : 'O'}
+                    shortcutTitle={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
+                    onShortcutClick={() => mark(s)}
                   />
-                  <button
-                    type="button"
-                    className="scrub-tag-btn"
-                    title={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
-                    onClick={() => mark(s)}
-                  >
-                    {s === 'start' ? 'I' : 'O'}
-                  </button>
                 </div>
-              </div>
-            ))}
-            <div className="row duration">
-              <span>Duration</span>
-              <b>{time(r.end - r.start)}</b>
+              ))}
+            </div>
+            <div className="trim-duration-row">
+              <span className="trim-duration-label">Duration</span>
+              <span className="trim-duration-value">{time(r.end - r.start)}</span>
             </div>
             <button type="button" className="wide secondary" onClick={add}>
-              <Plus size={15} weight="regular" />
+              <Plus size={16} weight="bold" />
               Save clip
             </button>
           </div>
@@ -879,14 +876,17 @@ export function Media({
   return (
     <>
       <div className="panel-section">
-        <button type="button" className="wide primary" onClick={pick}>
-          <FolderOpen size={15} weight="regular" />
-          Import files
+        <button type="button" className="dropzone local-dropzone" onClick={pick}>
+          <FolderOpen size={20} weight="bold" />
+          <strong>Drop a video file or click to open</strong>
+          <small>100% local — your video never leaves your device.</small>
         </button>
-        <button type="button" className="wide secondary" onClick={() => c.modal('import')}>
-          <LinkIcon size={15} weight="regular" />
-          Open link
-        </button>
+        {typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
+          <button type="button" className="wide secondary" onClick={() => c.modal('record')}>
+            <Monitor size={15} weight="bold" />
+            Record screen
+          </button>
+        )}
       </div>
 
       <div className="panel-section">

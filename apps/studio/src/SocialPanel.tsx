@@ -31,7 +31,7 @@ import {
   type SocialOverlayProps,
   type SocialTemplate,
 } from '../../../packages/social-overlays'
-import { Slider, type Controls } from './common'
+import { Select, Slider, type Controls } from './common'
 
 type FilterId = 'all' | 'instagram' | 'youtube' | 'tiktok' | 'twitch' | 'kick' | 'comments' | 'milestones'
 
@@ -507,20 +507,15 @@ export function SocialPanel({ c }: { c: Controls }) {
 
       case 'font':
         return (
-          <label key={field.key} className="social-field">
+          <div key={field.key} className="social-field">
             <span className="social-field-label">{field.label}</span>
-            <select
-              className="ed-input"
+            <Select
+              label={field.label}
               value={typeof val === 'string' ? val : 'Plus Jakarta Sans'}
-              onChange={(ev) => handleUpdateProp(field.key, ev.target.value as never)}
-            >
-              {SOCIAL_FONT_OPTIONS.map((font) => (
-                <option key={font.value} value={font.value}>
-                  {font.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={Object.fromEntries(SOCIAL_FONT_OPTIONS.map((f) => [f.value, f.label]))}
+              change={(next) => handleUpdateProp(field.key, next as never)}
+            />
+          </div>
         )
 
       case 'slider': {
@@ -696,7 +691,7 @@ export function SocialPanel({ c }: { c: Controls }) {
               </button>
               <button
                 type="button"
-                className="ed-icon-btn"
+                className="ghost-icon-btn"
                 aria-label="Delete overlay"
                 title="Delete overlay"
                 onClick={handleDeleteActive}
@@ -709,10 +704,10 @@ export function SocialPanel({ c }: { c: Controls }) {
           {replaceOpen && (
             <div className="social-replace-popover">
               <div className="social-replace-head">
-                <span>Swap template (keeps avatar, handle & theme)</span>
+                <span>Swap template (keeps avatar, handle &amp; theme)</span>
                 <button
                   type="button"
-                  className="ed-icon-btn"
+                  className="ghost-icon-btn"
                   aria-label="Close replace"
                   onClick={() => setReplaceOpen(false)}
                 >
@@ -849,27 +844,26 @@ export function SocialPanel({ c }: { c: Controls }) {
     )
   }
 
+  const hasBrandProfile = Boolean(brandKit.displayName.trim() || brandKit.handle.trim())
+
   // Gallery View
   return (
     <div className="social-panel">
       <div className="social-panel-top">
-        <div className="panel-head">
-          <h2>Social Overlays</h2>
-          <span className="social-count tabular">{filteredTemplates.length} / {SOCIAL_TEMPLATES.length}</span>
-        </div>
-
         <div className="social-brand-bar">
-          <div className="social-brand-id">
-            <div className="social-avatar-thumb sm">
+          <div className="social-brand-summary">
+            <div className="social-brand-avatar">
               {brandKit.avatarBlobUrl ? (
                 <img src={brandKit.avatarBlobUrl} alt="" />
+              ) : hasBrandProfile ? (
+                <span>{(brandKit.displayName || brandKit.handle).replace(/^@/, '').slice(0, 1).toUpperCase()}</span>
               ) : (
-                <span>{(brandKit.displayName || 'A').slice(0, 1).toUpperCase()}</span>
+                <UserCircle size={18} weight="regular" />
               )}
             </div>
-            <div className="social-brand-copy">
-              <strong>{brandKit.displayName}</strong>
-              <span>{brandKit.handle}</span>
+            <div className="social-brand-text">
+              <strong>{brandKit.displayName.trim() || 'Your profile'}</strong>
+              <span>{brandKit.handle.trim() || 'Set name & handle'}</span>
             </div>
           </div>
           <button
@@ -878,7 +872,7 @@ export function SocialPanel({ c }: { c: Controls }) {
             onClick={() => setEditingBrand((v) => !v)}
           >
             <PencilSimple size={12} weight="regular" />
-            {editingBrand ? 'Close' : 'Brand Kit'}
+            {editingBrand ? 'Done' : 'Edit'}
           </button>
         </div>
 
@@ -914,6 +908,7 @@ export function SocialPanel({ c }: { c: Controls }) {
                 <input
                   type="text"
                   className="ed-input"
+                  placeholder="Your Name"
                   value={brandKit.displayName}
                   onChange={(ev) => socialBrandKitStore.update({ displayName: ev.target.value })}
                 />
@@ -923,6 +918,7 @@ export function SocialPanel({ c }: { c: Controls }) {
                 <input
                   type="text"
                   className="ed-input"
+                  placeholder="@handle"
                   value={brandKit.handle}
                   onChange={(ev) => socialBrandKitStore.update({ handle: ev.target.value })}
                 />
@@ -932,6 +928,7 @@ export function SocialPanel({ c }: { c: Controls }) {
                 <input
                   type="text"
                   className="ed-input"
+                  placeholder="12.4K"
                   value={brandKit.followersCount}
                   onChange={(ev) => socialBrandKitStore.update({ followersCount: ev.target.value })}
                 />
@@ -941,6 +938,7 @@ export function SocialPanel({ c }: { c: Controls }) {
                 <input
                   type="text"
                   className="ed-input"
+                  placeholder="120"
                   value={brandKit.postsCount}
                   onChange={(ev) => socialBrandKitStore.update({ postsCount: ev.target.value })}
                 />
@@ -952,10 +950,11 @@ export function SocialPanel({ c }: { c: Controls }) {
                 type="button"
                 role="switch"
                 aria-checked={brandKit.verified}
-                className={'social-switch' + (brandKit.verified ? ' on' : '')}
+                aria-label="Verified badge"
+                className={'switch ' + (brandKit.verified ? 'enabled' : '')}
                 onClick={() => socialBrandKitStore.update({ verified: !brandKit.verified })}
               >
-                <span />
+                <i />
               </button>
             </div>
           </div>
@@ -973,7 +972,7 @@ export function SocialPanel({ c }: { c: Controls }) {
           {query && (
             <button
               type="button"
-              className="ed-icon-btn"
+              className="social-search-clear"
               aria-label="Clear search"
               onClick={() => setQuery('')}
             >
@@ -982,14 +981,14 @@ export function SocialPanel({ c }: { c: Controls }) {
           )}
         </div>
 
-        <div className="social-filters" role="tablist" aria-label="Platform filters">
+        <div className="social-filter-tabs" role="tablist" aria-label="Platform filters">
           {FILTER_TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={filter === tab.id}
-              className={filter === tab.id ? 'on' : ''}
+              className={'social-filter-tab' + (filter === tab.id ? ' on' : '')}
               onClick={() => setFilter(tab.id)}
             >
               {tab.label}

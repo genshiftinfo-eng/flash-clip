@@ -14,6 +14,17 @@ export const fonts: Record<string, string> = {
   Nastaliq: '400 700',
   Bengali: '100 900',
   Devanagari: '100 900',
+  'Instrument Serif': '400',
+  'Playfair Display': '400 900',
+  Newsreader: '400 800',
+  'Bricolage Grotesque': '500 800',
+  'Plus Jakarta Sans': '500 800',
+  'Space Grotesk': '500 700',
+  Anton: '400',
+  'Bebas Neue': '400',
+  'Rubik Mono One': '400',
+  'Chakra Petch': '700',
+  'JetBrains Mono': '100 800',
 }
 export const STUDIO_FONTS = [
   { id: '', label: 'Style default', category: 'Auto' },

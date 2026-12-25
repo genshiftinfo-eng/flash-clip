@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type DragEvent,
   type MouseEvent,
   type PointerEvent,
@@ -12,13 +13,16 @@ import {
   ArrowsOutLineHorizontal,
   ArrowUUpLeft,
   ArrowUUpRight,
+  CaretDown,
   CaretLeft,
   CaretRight,
+  CaretUp,
   ClosedCaptioning,
   Copy,
   CornersOut,
   Eye,
   EyeSlash,
+  FilmStrip,
   LockSimple,
   LockSimpleOpen,
   Magnet,
@@ -167,6 +171,8 @@ export interface PlayerTransportBarProps {
   muted: boolean
   hasAudio: boolean
   masterVolume: number
+  timelineCollapsed?: boolean
+  onToggleTimeline?: () => void
   onTogglePlay: () => void
   onStepFrame: (dir: -1 | 1) => void
   onCycleSpeed: () => void
@@ -183,6 +189,8 @@ export function PlayerTransportBar({
   muted,
   hasAudio,
   masterVolume,
+  timelineCollapsed = false,
+  onToggleTimeline,
   onTogglePlay,
   onStepFrame,
   onCycleSpeed,
@@ -209,7 +217,7 @@ export function PlayerTransportBar({
       <div className="ptb-left">
         <div className="ptb-timecode tabular">
           <strong>{formatMonoTimecode(currentTime)}</strong>
-          <span>/</span>
+          <span className="ptb-sep" aria-hidden="true">·</span>
           <span>{formatMonoTimecode(duration)}</span>
         </div>
       </div>
@@ -300,6 +308,19 @@ export function PlayerTransportBar({
         >
           <CornersOut size={15} weight="regular" />
         </button>
+        {onToggleTimeline && (
+          <button
+            type="button"
+            className="ptb-icon-btn"
+            aria-expanded={!timelineCollapsed}
+            aria-controls="editor-timeline"
+            aria-label={timelineCollapsed ? 'Expand timeline (⌘\\)' : 'Collapse timeline (⌘\\)'}
+            title={timelineCollapsed ? 'Expand timeline (⌘\\)' : 'Collapse timeline (⌘\\)'}
+            onClick={onToggleTimeline}
+          >
+            {timelineCollapsed ? <CaretUp size={15} weight="bold" /> : <CaretDown size={15} weight="bold" />}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -317,11 +338,20 @@ function DenseVideoWave({
   const ref = useRef<HTMLCanvasElement>(null)
   const clampedW = Math.max(16, Math.min(4096, Math.round(width)))
 
+  const [themeTick, setThemeTick] = useState(0)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const obs = new MutationObserver(() => setThemeTick((n) => n + 1))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => obs.disconnect()
+  }, [])
+
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
     const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
-    const heightPx = 38
+    const heightPx = 16
     canvas.width = Math.max(1, Math.round(clampedW * dpr))
     canvas.height = Math.max(1, Math.round(heightPx * dpr))
     const ctx = canvas.getContext('2d')
@@ -331,8 +361,9 @@ function DenseVideoWave({
 
     if (!peaks.length) return
 
+    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
     const baselineY = heightPx
-    const maxWaveH = heightPx - 12
+    const maxWaveH = heightPx - 2
     const stepX = clampedW > 1400 ? 2 : 1
     const fillPath = new Path2D()
     const strokePath = new Path2D()
@@ -361,15 +392,27 @@ function DenseVideoWave({
     if (started) {
       fillPath.lineTo(clampedW, baselineY)
       fillPath.closePath()
-      ctx.fillStyle = muted ? 'rgba(148, 163, 184, 0.25)' : 'rgba(56, 189, 248, 0.55)'
+      ctx.fillStyle = isLight
+        ? muted
+          ? 'rgba(26, 26, 26, 0.14)'
+          : 'rgba(26, 26, 26, 0.28)'
+        : muted
+          ? 'rgba(230, 230, 230, 0.14)'
+          : 'rgba(230, 230, 230, 0.30)'
       ctx.fill(fillPath)
 
-      ctx.strokeStyle = muted ? 'rgba(148, 163, 184, 0.45)' : '#38BDF8'
+      ctx.strokeStyle = isLight
+        ? muted
+          ? 'rgba(26, 26, 26, 0.35)'
+          : '#1A1A1A'
+        : muted
+          ? 'rgba(230, 230, 230, 0.35)'
+          : '#A8A8A8'
       ctx.lineWidth = 1
       ctx.lineJoin = 'round'
       ctx.stroke(strokePath)
     }
-  }, [peaks, clampedW, muted])
+  }, [peaks, clampedW, muted, themeTick])
 
   return <canvas ref={ref} className="va-wave-canvas" />
 }
@@ -392,6 +435,15 @@ function PrecisionTimeRuler({
   const clampedW = Math.max(60, Math.min(8192, Math.round(width)))
   const showDecimals = tick < 1
 
+  const [themeTick, setThemeTick] = useState(0)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const obs = new MutationObserver(() => setThemeTick((n) => n + 1))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => obs.disconnect()
+  }, [])
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -404,11 +456,17 @@ function PrecisionTimeRuler({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, clampedW, heightPx)
 
+    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
+    const minorColor = isLight ? '#C0C0C0' : '#2E2E2E'
+    const majorColor = isLight ? '#737373' : '#555555'
+    const labelColor = isLight ? '#525252' : '#A8A8A8'
+    const barColor = isLight ? '#1A1A1A' : '#E6E6E6'
+    const beatColor = isLight ? 'rgba(26, 26, 26, 0.4)' : 'rgba(230, 230, 230, 0.4)'
+
     const minorStep = tick / 5
     const totalMinor = Math.ceil(safeDur / minorStep)
 
-    // Minor ticks: 4px tall, #252830
-    ctx.fillStyle = '#252830'
+    ctx.fillStyle = minorColor
     for (let i = 0; i <= totalMinor; i++) {
       if (i % 5 === 0) continue
       const sec = i * minorStep
@@ -417,24 +475,23 @@ function PrecisionTimeRuler({
       ctx.fillRect(x, heightPx - 4, 1, 4)
     }
 
-    // Major ticks: 9px tall, #3A3F4B + tabular monospace labels
-    ctx.fillStyle = '#3A3F4B'
-    ctx.font = '500 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
+    ctx.fillStyle = majorColor
+    ctx.font = '500 11px "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
     ctx.textBaseline = 'top'
 
     const totalMajor = Math.floor(safeDur / tick)
     for (let i = 0; i <= totalMajor; i++) {
       const sec = i * tick
       const x = Math.round((sec / safeDur) * clampedW)
-      ctx.fillStyle = '#3A3F4B'
+      ctx.fillStyle = majorColor
       ctx.fillRect(x, heightPx - 9, 1, 9)
 
       const label = formatRulerLabel(sec, showDecimals)
-      ctx.fillStyle = '#7C828E'
+      ctx.fillStyle = labelColor
       if (i === 0) {
         ctx.textAlign = 'left'
         ctx.fillText(label, 4, 4)
-      } else if (x > clampedW - 34) {
+      } else if (x > clampedW - 36) {
         ctx.textAlign = 'right'
         ctx.fillText(label, clampedW - 3, 4)
       } else {
@@ -447,11 +504,11 @@ function PrecisionTimeRuler({
       for (const bt of beats) {
         const isBar = bars?.some((b) => Math.abs(b - bt) < 0.02) ?? false
         const bx = Math.round((bt / safeDur) * clampedW)
-        ctx.fillStyle = isBar ? 'rgba(96, 165, 250, 0.85)' : 'rgba(96, 165, 250, 0.4)'
+        ctx.fillStyle = isBar ? barColor : beatColor
         ctx.fillRect(bx, heightPx - (isBar ? 8 : 5), 1, isBar ? 8 : 5)
       }
     }
-  }, [clampedW, safeDur, tick, showDecimals, beats, bars])
+  }, [clampedW, safeDur, tick, showDecimals, beats, bars, themeTick])
 
   return <canvas ref={canvasRef} className="tl-ruler-canvas" aria-hidden="true" />
 }
@@ -516,6 +573,16 @@ export function Timeline(c: Props) {
   const pct = (n: number) => (n / Math.max(0.01, d)) * 100 + '%'
   const socialOverlays = e.socialOverlays ?? []
   const captionPhrases = useMemo(() => groupWordsToPhrases(e.words), [e.words])
+  const audioSnap = useSyncExternalStore(
+    audioEngineStore.subscribeUI,
+    audioEngineStore.getSnapshot,
+    audioEngineStore.getSnapshot,
+  )
+  const hasSocialTrack = socialOverlays.length > 0
+  const hasCaptionsTrack = captionPhrases.length > 0
+  const hasOccupiedAudioTracks = audioSnap.tracks.some((tr) =>
+    audioSnap.clips.some((cl) => cl.trackId === tr.id),
+  )
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -729,11 +796,39 @@ export function Timeline(c: Props) {
 
   return (
     <section
+      id="editor-timeline"
       className={'timeline' + (collapsed ? ' collapsed' : '') + (resizing ? ' dragging' : '')}
       style={{ height }}
     >
-      {/* Timeline Action Toolbar (36px, full width directly above Time Ruler) */}
-      <div className="tl-toolbar" role="toolbar" aria-label="Timeline editing actions">
+      {collapsed ? (
+        <div className="timeline-collapsed-bar">
+          <div
+            className="timeline-collapsed-scrubber"
+            role="slider"
+            tabIndex={0}
+            aria-label="Scrub timeline"
+            aria-valuemin={0}
+            aria-valuemax={d}
+            aria-valuenow={t}
+            onPointerDown={(ev) => {
+              const box = ev.currentTarget.getBoundingClientRect()
+              const ratio = clamp((ev.clientX - box.left) / Math.max(1, box.width), 0, 1)
+              seek(ratio * d)
+            }}
+          >
+            <div className="timeline-collapsed-track">
+              <div
+                className="timeline-collapsed-range"
+                style={{ left: pct(start), width: pct(Math.max(0.05, end - start)) }}
+              />
+            </div>
+            <div className="timeline-collapsed-playhead" style={{ left: pct(t) }} />
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Timeline Action Toolbar (36px, full width directly above Time Ruler) */}
+          <div className="tl-toolbar" role="toolbar" aria-label="Timeline editing actions">
         <div className="tl-tb-left">
           <Icon label="Undo (⌘Z)" onClick={c.undo} disabled={!c.canUndo}>
             <ArrowUUpLeft size={16} weight="regular" />
@@ -781,7 +876,7 @@ export function Timeline(c: Props) {
                     setAddTrackOpen(false)
                   }}
                 >
-                  <Microphone size={13} color="#38BDF8" />
+                  <Microphone size={13} weight="bold" />
                   <span>Voice Track</span>
                 </button>
                 <button
@@ -791,7 +886,7 @@ export function Timeline(c: Props) {
                     setAddTrackOpen(false)
                   }}
                 >
-                  <MusicNotes size={13} color="#34D399" />
+                  <MusicNotes size={13} weight="bold" />
                   <span>Music Track</span>
                 </button>
                 <button
@@ -801,7 +896,7 @@ export function Timeline(c: Props) {
                     setAddTrackOpen(false)
                   }}
                 >
-                  <SpeakerHigh size={13} color="#FBBF24" />
+                  <SpeakerHigh size={13} weight="bold" />
                   <span>SFX Track</span>
                 </button>
               </div>
@@ -815,11 +910,7 @@ export function Timeline(c: Props) {
             on={snapOn}
             onClick={toggleSnap}
           >
-            <Magnet
-              size={16}
-              weight={snapOn ? 'duotone' : 'regular'}
-              color={snapOn ? '#3B82F6' : '#8A8F98'}
-            />
+            <Magnet size={16} weight="bold" />
           </Icon>
           <Icon label="Fit timeline to view" onClick={() => zoomTo(1)}>
             <ArrowsOutLineHorizontal size={16} weight="regular" />
@@ -837,7 +928,6 @@ export function Timeline(c: Props) {
         </div>
       </div>
 
-      {!collapsed && (
         <div
           className={'tl-body' + (audioDropActive ? ' audio-drop-active' : '')}
           onWheel={onWheelTracks}
@@ -853,61 +943,71 @@ export function Timeline(c: Props) {
           <div className="tl-headers" ref={labelsRef}>
             <div className="tl-hdr-ruler-corner" aria-hidden="true" />
 
-            {/* S1: FX / Social Overlay Header (32px) */}
-            <div className={'tl-hdr-row compact' + (socialHidden ? ' muted' : '')}>
-              <span className="tl-hdr-badge social">S1</span>
-              <span className="tl-hdr-label">Social</span>
-              <div className="tl-hdr-actions">
-                <button
-                  type="button"
-                  className={'tl-hdr-icon' + (socialHidden ? ' off' : '')}
-                  title={socialHidden ? 'Show social lane' : 'Hide social lane'}
-                  onClick={() => setSocialHidden((v) => !v)}
-                >
-                  {socialHidden ? <EyeSlash size={12} /> : <Eye size={12} />}
-                </button>
-                <button
-                  type="button"
-                  className={'tl-hdr-icon' + (socialLocked ? ' on' : '')}
-                  title={socialLocked ? 'Unlock social lane' : 'Lock social lane'}
-                  onClick={() => setSocialLocked((v) => !v)}
-                >
-                  {socialLocked ? <LockSimple size={12} weight="fill" /> : <LockSimpleOpen size={12} />}
-                </button>
+            {/* Social Overlay Header — strictly on demand */}
+            {hasSocialTrack && (
+              <div className={'tl-hdr-row compact' + (socialHidden ? ' muted' : '')}>
+                <span className="tl-hdr-glyph" aria-hidden="true">
+                  <ShareNetwork size={13} weight="bold" />
+                </span>
+                <span className="tl-hdr-label">Social</span>
+                <div className="tl-hdr-actions">
+                  <button
+                    type="button"
+                    className={'tl-hdr-icon' + (socialHidden ? ' off' : '')}
+                    title={socialHidden ? 'Show social lane' : 'Hide social lane'}
+                    onClick={() => setSocialHidden((v) => !v)}
+                  >
+                    {socialHidden ? <EyeSlash size={12} /> : <Eye size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    className={'tl-hdr-icon' + (socialLocked ? ' on' : '')}
+                    title={socialLocked ? 'Unlock social lane' : 'Lock social lane'}
+                    onClick={() => setSocialLocked((v) => !v)}
+                  >
+                    {socialLocked ? <LockSimple size={12} weight="fill" /> : <LockSimpleOpen size={12} />}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* CC: Captions Header (32px) */}
-            <div className={'tl-hdr-row compact' + (!e.captions ? ' muted' : '')}>
-              <span className="tl-hdr-badge cc">CC</span>
-              <span className="tl-hdr-label">Captions</span>
-              <div className="tl-hdr-actions">
-                <button
-                  type="button"
-                  className={'tl-hdr-icon' + (!e.captions ? ' off' : '')}
-                  title={e.captions ? 'Hide captions' : 'Show captions'}
-                  onClick={() => set({ captions: !e.captions })}
-                >
-                  {e.captions ? <Eye size={12} /> : <EyeSlash size={12} />}
-                </button>
-                <button
-                  type="button"
-                  className={'tl-hdr-icon' + (captionsLocked ? ' on' : '')}
-                  title={captionsLocked ? 'Unlock captions' : 'Lock captions'}
-                  onClick={() => setCaptionsLocked((v) => !v)}
-                >
-                  {captionsLocked ? <LockSimple size={12} weight="fill" /> : <LockSimpleOpen size={12} />}
-                </button>
+            {/* Captions Header — strictly on demand */}
+            {hasCaptionsTrack && (
+              <div className={'tl-hdr-row compact' + (!e.captions ? ' muted' : '')}>
+                <span className="tl-hdr-glyph" aria-hidden="true">
+                  <ClosedCaptioning size={13} weight="bold" />
+                </span>
+                <span className="tl-hdr-label">Captions</span>
+                <div className="tl-hdr-actions">
+                  <button
+                    type="button"
+                    className={'tl-hdr-icon' + (!e.captions ? ' off' : '')}
+                    title={e.captions ? 'Hide captions' : 'Show captions'}
+                    onClick={() => set({ captions: !e.captions })}
+                  >
+                    {e.captions ? <Eye size={12} /> : <EyeSlash size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    className={'tl-hdr-icon' + (captionsLocked ? ' on' : '')}
+                    title={captionsLocked ? 'Unlock captions' : 'Lock captions'}
+                    onClick={() => setCaptionsLocked((v) => !v)}
+                  >
+                    {captionsLocked ? <LockSimple size={12} weight="fill" /> : <LockSimpleOpen size={12} />}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* V1: Main Video Header (56px) */}
+            {/* Main Video Header */}
             <div
               className={'tl-hdr-row video' + (videoHidden ? ' muted' : '')}
               onContextMenu={openVideoContextMenu}
             >
-              <span className="tl-hdr-badge video">V1</span>
-              <span className="tl-hdr-label">Video</span>
+              <span className="tl-hdr-glyph" aria-hidden="true">
+                <FilmStrip size={13} weight="bold" />
+              </span>
+              <span className="tl-hdr-label" title={clipNameLabel}>Video</span>
               <div className="tl-hdr-actions">
                 <button
                   type="button"
@@ -937,37 +1037,13 @@ export function Timeline(c: Props) {
               </div>
             </div>
 
-            {/* 2px Divider separating Video from Audio */}
-            <div className="tl-va-divider" aria-hidden="true" />
-
-            {/* Embedded Video Audio Header (44px) */}
-            {info.audio && (
-              <div
-                className={'tl-hdr-row audio' + (e.muted ? ' muted' : '')}
-                style={{ height: 44 }}
-                onContextMenu={openVideoContextMenu}
-              >
-                <span className="tl-hdr-badge va">VA</span>
-                <Waveform size={12} weight="regular" color="#38BDF8" />
-                <span className="tl-hdr-label" title="Embedded Video Audio (right-click to detach)">
-                  Audio
-                </span>
-                <div className="tl-hdr-actions">
-                  <button
-                    type="button"
-                    className={'tl-ms-btn' + (e.muted ? ' on-mute' : '')}
-                    title={e.muted ? 'Unmute video audio' : 'Mute video audio'}
-                    aria-pressed={e.muted}
-                    onClick={() => set({ muted: !e.muted })}
-                  >
-                    M
-                  </button>
-                </div>
-              </div>
+            {/* Audio divider & occupied audio track headers — strictly on demand */}
+            {hasOccupiedAudioTracks && (
+              <>
+                <div className="tl-va-divider" aria-hidden="true" />
+                <AudioTrackHeaders onPersistAudio={() => c.onPersistAudio?.()} />
+              </>
             )}
-
-            {/* Multi-Track Audio Headers (A1 Voice, A2 Music, A3 SFX — 44px each) */}
-            <AudioTrackHeaders onPersistAudio={() => c.onPersistAudio?.()} />
           </div>
 
           {/* Scrollable Timeline Lanes Viewport */}
@@ -1004,81 +1080,85 @@ export function Timeline(c: Props) {
                 />
               </div>
 
-              {/* Row 1: S1 FX / Social Overlays Lane (32px) */}
-              <div
-                className={'tl-lane-row compact' + (socialHidden ? ' muted' : '')}
-                aria-label="Social overlay track"
-              >
-                {socialOverlays.map((ov) => {
-                  const tpl = getSocialTemplateById(ov.templateId)
-                  const selected = socialOverlayStore.getSelectedId() === ov.id
-                  return (
-                    <div
-                      key={ov.id}
-                      className={'tl-pill-clip social' + (selected ? ' selected' : '')}
+              {/* Social Overlays Lane — strictly on demand */}
+              {hasSocialTrack && (
+                <div
+                  className={'tl-lane-row compact' + (socialHidden ? ' muted' : '')}
+                  aria-label="Social overlay track"
+                >
+                  {socialOverlays.map((ov) => {
+                    const tpl = getSocialTemplateById(ov.templateId)
+                    const selected = socialOverlayStore.getSelectedId() === ov.id
+                    return (
+                      <div
+                        key={ov.id}
+                        className={'tl-pill-clip social' + (selected ? ' selected' : '')}
+                        style={{
+                          left: pct(ov.startTime),
+                          width: pct(Math.min(ov.duration, Math.max(0.2, d - ov.startTime))),
+                        }}
+                        title={`${tpl?.name ?? ov.templateId} (${ov.duration.toFixed(1)}s)`}
+                        onPointerDown={(ev) =>
+                          startSocialDrag(ev, 'social-move', ov.id, ov.startTime, ov.duration)
+                        }
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          setVideoSelected(false)
+                          seek(ov.startTime + Math.min(ov.duration * 0.4, 0.5))
+                          c.onSelectSocialOverlay?.(ov.id)
+                        }}
+                      >
+                        <ShareNetwork size={12} weight="bold" className="shrink-0" />
+                        <span className="tl-pill-clip-title">{tpl?.name ?? 'Social Overlay'}</span>
+                        <span
+                          className="tl-clip-handle left"
+                          onPointerDown={(ev) =>
+                            startSocialDrag(ev, 'social-start', ov.id, ov.startTime, ov.duration)
+                          }
+                        />
+                        <span
+                          className="tl-clip-handle right"
+                          onPointerDown={(ev) =>
+                            startSocialDrag(ev, 'social-end', ov.id, ov.startTime, ov.duration)
+                          }
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Captions Lane — strictly on demand */}
+              {hasCaptionsTrack && (
+                <div
+                  className={'tl-lane-row compact' + (!e.captions ? ' muted' : '')}
+                  aria-label="Captions track"
+                >
+                  {captionPhrases.map((phrase) => (
+                    <button
+                      key={phrase.id}
+                      type="button"
+                      className="tl-pill-clip caption"
                       style={{
-                        left: pct(ov.startTime),
-                        width: pct(Math.min(ov.duration, Math.max(0.2, d - ov.startTime))),
+                        left: pct(phrase.start),
+                        width: pct(Math.min(phrase.end - phrase.start, Math.max(0.2, d - phrase.start))),
                       }}
-                      title={`${tpl?.name ?? ov.templateId} (${ov.duration.toFixed(1)}s)`}
-                      onPointerDown={(ev) =>
-                        startSocialDrag(ev, 'social-move', ov.id, ov.startTime, ov.duration)
-                      }
+                      title={phrase.text}
+                      onPointerDown={(ev) => ev.stopPropagation()}
                       onClick={(ev) => {
                         ev.stopPropagation()
+                        if (captionsLocked) return
                         setVideoSelected(false)
-                        seek(ov.startTime + Math.min(ov.duration * 0.4, 0.5))
-                        c.onSelectSocialOverlay?.(ov.id)
+                        seek(phrase.start + 0.05)
+                        c.onOpenCaptions?.()
                       }}
                     >
-                      <ShareNetwork size={12} weight="duotone" color="#60A5FA" className="shrink-0" />
-                      <span className="tl-pill-clip-title">{tpl?.name ?? 'Social Overlay'}</span>
-                      <span
-                        className="tl-clip-handle left"
-                        onPointerDown={(ev) =>
-                          startSocialDrag(ev, 'social-start', ov.id, ov.startTime, ov.duration)
-                        }
-                      />
-                      <span
-                        className="tl-clip-handle right"
-                        onPointerDown={(ev) =>
-                          startSocialDrag(ev, 'social-end', ov.id, ov.startTime, ov.duration)
-                        }
-                      />
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Row 2: CC Captions Lane (32px) */}
-              <div
-                className={'tl-lane-row compact' + (!e.captions ? ' muted' : '')}
-                aria-label="Captions track"
-              >
-                {captionPhrases.map((phrase) => (
-                  <button
-                    key={phrase.id}
-                    type="button"
-                    className="tl-pill-clip caption"
-                    style={{
-                      left: pct(phrase.start),
-                      width: pct(Math.min(phrase.end - phrase.start, Math.max(0.2, d - phrase.start))),
-                    }}
-                    title={phrase.text}
-                    onPointerDown={(ev) => ev.stopPropagation()}
-                    onClick={(ev) => {
-                      ev.stopPropagation()
-                      if (captionsLocked) return
-                      setVideoSelected(false)
-                      seek(phrase.start + 0.05)
-                      c.onOpenCaptions?.()
-                    }}
-                  >
-                    <ClosedCaptioning size={12} weight="duotone" color="#A78BFA" className="shrink-0" />
-                    <span className="tl-pill-clip-title">&ldquo;{phrase.text}&rdquo;</span>
-                  </button>
-                ))}
-              </div>
+                      <ClosedCaptioning size={12} weight="bold" className="shrink-0" />
+                      <span className="tl-pill-clip-title">&ldquo;{phrase.text}&rdquo;</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Row 3: V1 Main Video Lane (56px) — Independent Video Clip Block (NO multi-track white box!) */}
               <div
@@ -1119,6 +1199,17 @@ export function Timeline(c: Props) {
                     <span className="tl-video-clip-name">{clipNameLabel}</span>
                     <span className="tl-video-clip-dur tabular">{clipDurLabel}</span>
                   </div>
+
+                  {/* Inline embedded audio waveform inside video clip (right-click to detach) */}
+                  {info.audio && info.peaks.length > 0 && (
+                    <div className="tl-video-inline-wave" aria-hidden="true">
+                      <DenseVideoWave
+                        peaks={info.peaks}
+                        width={(width * (end - start)) / Math.max(0.1, d)}
+                        muted={e.muted}
+                      />
+                    </div>
+                  )}
 
                   {/* Embedded 7px slim vertical trim handles (left & right) */}
                   {(['start', 'end'] as const).map((side) => (
@@ -1190,48 +1281,25 @@ export function Timeline(c: Props) {
                 ))}
               </div>
 
-              {/* 2px Divider separating Video from Audio */}
-              <div className="tl-va-divider" aria-hidden="true" />
-
-              {/* Row 4: VA Embedded Video Audio Lane (44px) — Dense Continuous Filled Waveform */}
-              {info.audio && (
-                <div
-                  className={'tl-lane-row audio' + (e.muted ? ' muted' : '')}
-                  style={{ height: 44 }}
-                  onContextMenu={openVideoContextMenu}
-                >
-                  <div
-                    className={'tl-va-clip' + (e.muted ? ' muted' : '')}
-                    style={{ left: pct(start), width: pct(Math.max(0.05, end - start)) }}
-                    title="Embedded Video Audio — right-click to detach to its own track"
-                  >
-                    <DenseVideoWave
-                      peaks={info.peaks}
-                      width={(width * (end - start)) / Math.max(0.1, d)}
-                      muted={e.muted}
-                    />
-                    <div className="audio-clip-header">
-                      <span className="audio-clip-name">{clipNameLabel} · Audio</span>
-                    </div>
-                    <div className="tl-va-zero-line" aria-hidden="true" />
-                  </div>
-                </div>
+              {/* Divider & occupied audio lanes — strictly on demand */}
+              {hasOccupiedAudioTracks && (
+                <>
+                  <div className="tl-va-divider" aria-hidden="true" />
+                  <AudioTrackLanes
+                    duration={d}
+                    width={width}
+                    playhead={t}
+                    rangeStart={start}
+                    rangeEnd={end}
+                    snapEnabled={snapOn}
+                    onSelectClip={(clipId) => {
+                      setVideoSelected(false)
+                      c.onSelectAudioClip?.(clipId)
+                    }}
+                    onPersistAudio={() => c.onPersistAudio?.()}
+                  />
+                </>
               )}
-
-              {/* Rows 5+: Multi-Track Audio Lanes (A1 Voice, A2 Music, A3 SFX — 44px each) */}
-              <AudioTrackLanes
-                duration={d}
-                width={width}
-                playhead={t}
-                rangeStart={start}
-                rangeEnd={end}
-                snapEnabled={snapOn}
-                onSelectClip={(clipId) => {
-                  setVideoSelected(false)
-                  c.onSelectAudioClip?.(clipId)
-                }}
-                onPersistAudio={() => c.onPersistAudio?.()}
-              />
 
               {/* Pro Playhead: 11x13 inverted-pentagon cap + razor-sharp 1px vertical line */}
               <div className="tl-playhead" style={{ left: pct(t) }}>
@@ -1245,6 +1313,7 @@ export function Timeline(c: Props) {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {ctxMenu && (

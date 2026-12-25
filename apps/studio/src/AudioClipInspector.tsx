@@ -1,7 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
-  MagicWand,
   Scissors,
   SlidersHorizontal,
   SpeakerHigh,
@@ -206,7 +205,7 @@ export function AudioClipInspector({
           [
             { id: 'mix', label: 'Mix', icon: SlidersHorizontal },
             { id: 'enhance', label: 'Enhance', icon: Waveform },
-            { id: 'smart', label: 'Smart Tools', icon: MagicWand },
+            { id: 'smart', label: 'Smart Tools', icon: Scissors },
           ] as const
         ).map((item) => {
           const TabIcon = item.icon;

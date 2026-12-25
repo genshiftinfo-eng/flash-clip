@@ -1,5 +1,4 @@
 export default {
-  output: 'export',
   devIndicators: false,
   productionBrowserSourceMaps: false,
   experimental: {
@@ -23,4 +22,5 @@ export default {
     '127.0.0.1',
   ],
 }
+
 

@@ -31,51 +31,11 @@ import {
 
 export const AUDIO_LANE_HEIGHT = 44;
 
-const ROLE_PALETTE: Record<
-  AudioTrackRole,
-  { bg: string; fill: string; stroke: string; badge: string; border: string; shortLabel: string }
-> = {
-  voice: {
-    bg: '#112233',
-    fill: 'rgba(56, 189, 248, 0.55)',
-    stroke: '#38BDF8',
-    badge: '#38BDF8',
-    border: 'rgba(56, 189, 248, 0.28)',
-    shortLabel: 'Voice',
-  },
-  'video-extracted': {
-    bg: '#112233',
-    fill: 'rgba(56, 189, 248, 0.55)',
-    stroke: '#38BDF8',
-    badge: '#38BDF8',
-    border: 'rgba(56, 189, 248, 0.28)',
-    shortLabel: 'Detached',
-  },
-  music: {
-    bg: '#0F2922',
-    fill: 'rgba(52, 211, 153, 0.55)',
-    stroke: '#34D399',
-    badge: '#34D399',
-    border: 'rgba(52, 211, 153, 0.28)',
-    shortLabel: 'Music',
-  },
-  sfx: {
-    bg: '#2A2112',
-    fill: 'rgba(251, 191, 36, 0.55)',
-    stroke: '#FBBF24',
-    badge: '#FBBF24',
-    border: 'rgba(251, 191, 36, 0.28)',
-    shortLabel: 'SFX',
-  },
-};
-
-function RoleIcon({ role, active }: { role: AudioTrackRole; active?: boolean }) {
-  const color = ROLE_PALETTE[role].badge;
-  const weight = active ? 'duotone' : 'regular';
-  if (role === 'voice') return <Microphone size={12} weight={weight} color={color} />;
-  if (role === 'music') return <MusicNotes size={12} weight={weight} color={color} />;
-  if (role === 'sfx') return <SpeakerHigh size={12} weight={weight} color={color} />;
-  return <Waveform size={12} weight={weight} color={color} />;
+function RoleIcon({ role }: { role: AudioTrackRole; active?: boolean }) {
+  if (role === 'voice') return <Microphone size={12} weight="bold" />;
+  if (role === 'music') return <MusicNotes size={12} weight="bold" />;
+  if (role === 'sfx') return <SpeakerHigh size={12} weight="bold" />;
+  return <Waveform size={12} weight="bold" />;
 }
 
 interface ClipWaveformCanvasProps {
@@ -97,6 +57,14 @@ function ClipWaveformCanvas({
 }: ClipWaveformCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const clampedWidth = Math.max(12, Math.min(4096, Math.round(widthPx)));
+  const [themeTick, setThemeTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const obs = new MutationObserver(() => setThemeTick((n) => n + 1));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -111,10 +79,10 @@ function ClipWaveformCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, clampedWidth, heightPx);
 
-    const palette = ROLE_PALETTE[role];
+    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 
     if (silences && silences.length > 0 && clip.duration > 0) {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+      ctx.fillStyle = isLight ? 'rgba(26, 26, 26, 0.14)' : 'rgba(230, 230, 230, 0.14)';
       for (const s of silences) {
         const x0 = (s.start / clip.duration) * clampedWidth;
         const x1 = (s.end / clip.duration) * clampedWidth;
@@ -189,10 +157,22 @@ function ClipWaveformCanvas({
       fillPath.lineTo(clampedWidth, baselineY);
       fillPath.closePath();
 
-      ctx.fillStyle = clip.muted ? 'rgba(140, 150, 165, 0.32)' : palette.fill;
+      ctx.fillStyle = isLight
+        ? clip.muted
+          ? 'rgba(26, 26, 26, 0.14)'
+          : 'rgba(26, 26, 26, 0.28)'
+        : clip.muted
+          ? 'rgba(230, 230, 230, 0.14)'
+          : 'rgba(230, 230, 230, 0.30)';
       ctx.fill(fillPath);
 
-      ctx.strokeStyle = clip.muted ? 'rgba(160, 170, 185, 0.5)' : palette.stroke;
+      ctx.strokeStyle = isLight
+        ? clip.muted
+          ? 'rgba(26, 26, 26, 0.35)'
+          : '#1A1A1A'
+        : clip.muted
+          ? 'rgba(230, 230, 230, 0.35)'
+          : '#A8A8A8';
       ctx.lineWidth = 1;
       ctx.lineJoin = 'round';
       ctx.stroke(strokePath);
@@ -200,7 +180,7 @@ function ClipWaveformCanvas({
 
     // Subtle beat ticks for music tracks
     if (role === 'music' && peaks.beatTimestamps.length > 0) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillStyle = isLight ? 'rgba(26, 26, 26, 0.35)' : 'rgba(230, 230, 230, 0.35)';
       for (const beat of peaks.beatTimestamps) {
         const localSec = (beat - clip.sourceOffset) / rate;
         if (localSec <= 0 || localSec >= clip.duration) continue;
@@ -280,6 +260,7 @@ function ClipWaveformCanvas({
     pixelsPerSecond,
     role,
     silences,
+    themeTick,
   ]);
 
   return <canvas ref={canvasRef} className="audio-clip-wave-canvas" />;
@@ -303,11 +284,11 @@ export function AudioTrackHeaders({ onPersistAudio }: { onPersistAudio: () => vo
     setEditingId(null);
   };
 
+  const activeTracks = snap.tracks.filter((track) => snap.clips.some((c) => c.trackId === track.id));
+
   return (
     <>
-      {snap.tracks.map((track, idx) => {
-        const palette = ROLE_PALETTE[track.role];
-        const badgeLabel = `A${idx + 1}`;
+      {activeTracks.map((track) => {
         return (
           <div
             key={track.id}
@@ -319,10 +300,9 @@ export function AudioTrackHeaders({ onPersistAudio }: { onPersistAudio: () => vo
             }
             style={{ height: AUDIO_LANE_HEIGHT }}
           >
-            <span className="tl-hdr-badge" style={{ color: palette.badge }}>
-              {badgeLabel}
+            <span className="tl-hdr-glyph" aria-hidden="true">
+              <RoleIcon role={track.role} active={track.solo || !track.muted} />
             </span>
-            <RoleIcon role={track.role} active={track.solo || !track.muted} />
             {editingId === track.id ? (
               <input
                 className="audio-track-rename"
@@ -630,6 +610,8 @@ export function AudioTrackLanes({
     onPersistAudio();
   };
 
+  const activeTracks = snap.tracks.filter((track) => snap.clips.some((c) => c.trackId === track.id));
+
   return (
     <div
       ref={containerRef}
@@ -638,9 +620,8 @@ export function AudioTrackLanes({
       onPointerUp={endDrag}
       onLostPointerCapture={endDrag}
     >
-      {snap.tracks.map((track, trackIdx) => {
+      {activeTracks.map((track, trackIdx) => {
         const laneClips = snap.clips.filter((c) => c.trackId === track.id);
-        const palette = ROLE_PALETTE[track.role];
         return (
           <div
             key={track.id}
@@ -663,15 +644,14 @@ export function AudioTrackLanes({
                 <div
                   key={clip.id}
                   className={
-                    'audio-clip-block' +
+                    'audio-clip-block tl-audio-clip' +
                     (selected ? ' selected' : '') +
                     (clip.muted ? ' muted' : '')
                   }
+                  title={`${asset?.name ?? 'Audio Clip'} (${clip.duration.toFixed(1)}s)`}
                   style={{
                     left: `${leftPct}%`,
                     width: `${widthPct}%`,
-                    backgroundColor: palette.bg,
-                    borderColor: selected ? '#FFFFFF' : palette.border,
                   }}
                   onPointerDown={(ev) => beginDrag(ev, 'move', clip, track, trackIdx)}
                   onClick={(ev) => {

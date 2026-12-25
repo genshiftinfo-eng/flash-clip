@@ -417,7 +417,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
       'auto reframe 9:16 vertical highlights browser',
       'find best clips from podcast video free',
     ],
-    railTab: 'AI Clips',
+    railTab: 'Captions',
     inspectorTarget: 'ai-clips',
     category: 'Trim',
     tier: 'Core',
@@ -426,10 +426,10 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Import a long video or podcast',
-        text: 'Drop your recording into Qlipix Studio and optionally generate a local Whisper transcript.',
+        text: 'Drop your recording into Qlipix Studio and optionally generate an on-device transcript.',
       },
       {
-        name: 'Choose On device or optional AI provider',
+        name: 'Choose On-Device or optional BYOK provider',
         text: 'Set desired clip count and target duration in seconds to score dynamic speech and loudness windows.',
       },
       {
@@ -440,17 +440,17 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     benefits: [
       'On-device mode works completely offline with zero API keys or subscription fees.',
       'Automatically switches framing to 9:16 Auto subject-tracking mode for Shorts and Reels.',
-      'Supports optional BYOK providers (in memory only, never stored) when semantic prompt scoring is desired.',
+      'Supports optional BYOK providers configured in Settings when semantic scoring is desired.',
       'Batch-export all discovered clips in one click.',
     ],
     faqs: [
       {
-        q: 'Does AI Clips require an OpenAI or Gemini API key?',
-        a: 'No. On-device mode uses local audio dynamics, pause boundaries, and optional local Whisper word density with zero external calls.',
+        q: 'Does highlight detection require an OpenAI or Gemini API key?',
+        a: 'No. On-device mode uses local audio dynamics, pause boundaries, and on-device transcription with zero external calls.',
       },
       {
-        q: 'Are API keys ever stored if I choose an external provider?',
-        a: 'No. External provider keys exist strictly in tab memory and are never saved to localStorage, IndexedDB, or edit list exports.',
+        q: 'How are optional BYOK keys stored?',
+        a: 'Optional keys live strictly in your browser localStorage under Settings -> AI & API Keys, can be cleared in one click, and are never included in exported project files.',
       },
     ],
     relatedSlugs: ['kinetic-animated-captions-maker', 'cut-quiet-pauses', 'free-4k-60fps-video-exporter-no-watermark'],

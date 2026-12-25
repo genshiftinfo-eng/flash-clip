@@ -1,4 +1,4 @@
-export type PlatformId = 'groq' | 'gemini' | 'openrouter' | 'openai'
+export type PlatformId = 'groq' | 'openai' | 'gemini' | 'openrouter'
 
 export type ModelCapability = 'captions' | 'text' | 'both'
 
@@ -16,6 +16,7 @@ export interface PlatformMeta {
   modelsUrl: string
   placeholder: string
   recommendedForCaptions?: boolean
+  rateLimitNote?: string
   supportsCaptions: boolean
   defaultCaptionModel: string
   defaultTextModel: string
@@ -32,10 +33,10 @@ export interface PlatformKeyRecord {
 }
 
 export interface ApiKeysSnapshot {
+  byokEnabled: boolean
   records: Record<PlatformId, PlatformKeyRecord>
   activeTextPlatform: PlatformId | null
   activeCaptionPlatform: PlatformId | null
-  onboardingDismissed: boolean
   hydrated: boolean
   lastFailover: FailoverNotice | null
 }
@@ -48,11 +49,12 @@ export interface FailoverNotice {
   message: string
   failedPlatform?: PlatformId
   failedError?: string
-  switchedTo?: PlatformId
+  switchedTo?: PlatformId | 'local'
+  localFallback?: boolean
   attempts?: { platform: PlatformId; error: string }[]
 }
 
-export const PLATFORM_ORDER: readonly PlatformId[] = ['groq', 'gemini', 'openrouter', 'openai']
+export const PLATFORM_ORDER: readonly PlatformId[] = ['groq', 'openai', 'gemini', 'openrouter']
 
 export const CAPTION_PRIORITY: readonly PlatformId[] = ['groq', 'openai', 'gemini']
 
@@ -65,9 +67,21 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     modelsUrl: 'https://api.groq.com/openai/v1/models',
     placeholder: 'gsk_...',
     recommendedForCaptions: true,
+    rateLimitNote: 'Free tier offers fast Whisper captions, subject to per-minute and daily audio limits.',
     supportsCaptions: true,
     defaultCaptionModel: 'whisper-large-v3-turbo',
     defaultTextModel: 'llama-3.3-70b-versatile',
+  },
+  openai: {
+    id: 'openai',
+    name: 'OpenAI',
+    shortName: 'OpenAI',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    modelsUrl: 'https://api.openai.com/v1/models',
+    placeholder: 'sk-...',
+    supportsCaptions: true,
+    defaultCaptionModel: 'gpt-4o-transcribe',
+    defaultTextModel: 'gpt-4.1-mini',
   },
   gemini: {
     id: 'gemini',
@@ -89,17 +103,6 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
     placeholder: 'sk-or-...',
     supportsCaptions: false,
     defaultCaptionModel: '',
-    defaultTextModel: 'openai/gpt-4o-mini',
-  },
-  openai: {
-    id: 'openai',
-    name: 'OpenAI',
-    shortName: 'OpenAI',
-    keyUrl: 'https://platform.openai.com/api-keys',
-    modelsUrl: 'https://api.openai.com/v1/models',
-    placeholder: 'sk-...',
-    supportsCaptions: true,
-    defaultCaptionModel: 'whisper-1',
-    defaultTextModel: 'gpt-4.1-mini',
+    defaultTextModel: 'openai/gpt-4.1-mini',
   },
 }

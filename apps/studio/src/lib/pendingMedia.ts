@@ -1,6 +1,5 @@
 export type PendingEditorIntent =
   | { kind: 'files'; files: File[] }
-  | { kind: 'url'; url: string }
   | { kind: 'action'; action: 'upload' | 'record' | 'sample' }
   | { kind: 'template'; styleId: number }
   | { kind: 'project'; projectId: string }

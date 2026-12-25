@@ -25,7 +25,6 @@ const {
   active,
   readEdit,
   newEdit,
-  validMediaUrl,
   dimensions,
   place,
   localHighlights,
@@ -63,18 +62,7 @@ test('import rejects invalid edits', () => {
   e.style = presets.length
   assert.throws(() => readEdit(JSON.stringify(e), 20))
 })
-test('URL and filename boundaries', () => {
-  for (const s of [
-    'javascript:alert(1)',
-    'file:///sample',
-    'https://abc:xyz@media.example/',
-    'https://m.youtube.com/watch',
-    'https://www.youtube-nocookie.com/',
-    'https://abc.googlevideo.com/movie.mp4',
-    'https://media.example/video.mpd',
-  ])
-    assert.throws(() => validMediaUrl(s))
-  assert.equal(validMediaUrl('https://media.example/a.mp4'), 'https://media.example/a.mp4')
+test('filename boundaries strip path separators', () => {
   assert(!/[\\/]/.test(safeName('../../clip\\foo')))
 })
 test('smart fill follows horizontal detail and preserves coverage', () => {
@@ -102,19 +90,17 @@ test('local ranking reacts to audio and produces non-overlapping clips', () => {
     assert(c.start >= 0 && c.end <= 10 && clips.every((x) => c === x || c.end <= x.start || x.end <= c.start))
 })
 
-test('import boundaries preserve ordered words and safe sources', () => {
+test('import boundaries preserve ordered words and romanization', () => {
   const e = newEdit(20)
   e.words = [
     { text: 'later', start: 5, end: 6 },
     { text: 'earlier', start: 2, end: 4 },
   ]
   assert.throws(() => readEdit(JSON.stringify(e), 20))
-  assert.throws(() => validMediaUrl('https://youtube.com./sample.mp4'))
   assert.equal(romanize('آپ کیسے ہیں؟'), 'aap kaise hain?')
 })
-test('provider formats, alignment offsets, local key isolation and invalid responses', async (t) => {
-  const { alignSpeech, analyze, makeProvider, speech, reasoning, timedWords } =
-    await import('../test-results/core.mjs')
+test('provider formats, native browser-direct Gemini REST, OpenRouter headers, and invalid responses', async (t) => {
+  const { analyze, makeProvider, reasoning, timedWords } = await import('../test-results/core.mjs')
   assert.deepEqual(
     timedWords(
       [
@@ -132,11 +118,27 @@ test('provider formats, alignment offsets, local key isolation and invalid respo
   })
   const calls = []
   globalThis.fetch = async (url, init) => {
-    calls.push([url, init])
+    calls.push([String(url), init])
+    if (String(url).includes('generativelanguage.googleapis.com/v1beta/models/')) {
+      assert.equal(init.credentials, 'omit')
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify([
+                    { first: 0, last: 1, name: 'Line', score: 85, reason: 'Complete sentence.' },
+                  ]),
+                },
+              ],
+            },
+          },
+        ],
+      })
+    }
     assert.equal(init.redirect, 'error')
     assert.equal(init.credentials, 'omit')
-    if (url.includes('forced-alignment'))
-      return Response.json({ words: [{ text: 'hello', start: 0.12, end: 0.45 }] })
     return Response.json({
       choices: [
         {
@@ -150,32 +152,49 @@ test('provider formats, alignment offsets, local key isolation and invalid respo
     })
   }
   const signal = new AbortController().signal
-  const el = makeProvider('ElevenLabs', speech)
   const range = { start: 5, end: 7 }
-  await assert.rejects(alignSpeech(new Blob(), el, 'hello', signal, range))
-  assert.equal(calls.length, 0)
-  const a = await alignSpeech(new Blob(['wav']), { ...el, key: 'test' }, 'hello', signal, range)
-  assert.deepEqual(a, [{ text: 'hello', start: 5.12, end: 5.45 }])
-  assert.equal(calls[0][1].body.get('text'), 'hello')
-  assert.equal(calls[0][1].headers['xi-api-key'], 'test')
-  const p = { ...makeProvider('Gemini', reasoning), key: 'fixture' }
   const words = splitWords('Hello world', range)
-  await analyze(words, p, 'hook', 1, 10, signal)
-  assert(!calls[1][1].body.includes('image_url'))
-  const result = await analyze(words, p, 'hook', 1, 10, signal, {
+
+  // Gemini requires a BYOK key (no server proxy)
+  const gemNoKey = makeProvider('Gemini', reasoning)
+  await assert.rejects(analyze(words, gemNoKey, 'hook', 1, 10, signal))
+  assert.equal(calls.length, 0)
+
+  // Gemini calls native v1beta generateContent directly and strips untrusted non-base64 frames
+  const gem = { ...gemNoKey, key: 'AIza-test-key' }
+  const result = await analyze(words, gem, 'hook', 1, 10, signal, {
     duration: 10,
     thumbs: ['data:image/jpeg;base64,QQ==', 'https://untrusted.test/photo'],
   })
-  assert(calls[2][1].body.includes('image_url') && !calls[2][1].body.includes('untrusted.test'))
+  assert.match(calls[0][0], /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent\?key=/)
+  assert.ok(!calls[0][0].includes('/v1beta/openai'))
+  const sentParts = JSON.parse(calls[0][1].body).contents[0].parts
+  assert.equal(sentParts.length, 2)
+  assert.equal(sentParts[1].inline_data.data, 'QQ==')
+  assert.ok(!calls[0][1].body.includes('untrusted.test'))
   assert.equal(result[0].start, 5)
   assert.equal(result[0].end, 7)
+
+  // OpenRouter sends HTTP-Referer and X-Title headers
+  const or = { ...makeProvider('OpenRouter', reasoning), key: 'sk-or-test' }
+  const orResult = await analyze(words, or, 'hook', 1, 10, signal)
+  assert.equal(calls[1][0], 'https://openrouter.ai/api/v1/chat/completions')
+  assert.equal(calls[1][1].headers['X-Title'], 'Qlipix')
+  assert.ok(calls[1][1].headers['HTTP-Referer'])
+  assert.equal(orResult[0].start, 5)
+
+  // Non-HTTPS custom endpoints are rejected before fetch
   await assert.rejects(
-    analyze(words, { ...p, name: 'Custom chat', endpoint: 'http://remote.example' }, '', 1, 1, signal),
+    analyze(words, { ...gem, name: 'Custom chat', endpoint: 'http://remote.example' }, '', 1, 1, signal),
   )
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 2)
+
+  // Out-of-range word indices are rejected cleanly
   globalThis.fetch = async () =>
-    Response.json({ choices: [{ message: { content: '[{"first":1,"last":999}]' } }] })
-  await assert.rejects(analyze(words, p, '', 1, 1, signal))
+    Response.json({
+      candidates: [{ content: { parts: [{ text: JSON.stringify([{ first: 1, last: 999, name: 'Bad', reason: 'x', score: 10 }]) }] } }],
+    })
+  await assert.rejects(analyze(words, gem, '', 1, 1, signal))
 })
 test('caption phrases restart at sentences, pauses and clip boundaries', () => {
   const all = { start: 0, end: 8 }

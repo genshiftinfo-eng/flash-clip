@@ -6,15 +6,15 @@ import { SiteFooter, SiteHeader } from '../components/SiteChrome'
 
 const TOOL_COLUMNS = [
   {
-    heading: 'Downloaders',
+    heading: 'Trim & Export',
     items: [
       { title: '4K 60fps & Alpha Export', href: '/tools/free-4k-60fps-video-exporter-no-watermark' },
       { title: 'Video Trimmer & Splitter', href: '/tools/video-trimmer' },
-      { title: 'Clip from Media Link', href: '/editor?panel=downloads' },
+      { title: 'Curve Speed Ramp & Blur', href: '/tools/curve-speed-ramp-motion-blur-editor' },
     ],
   },
   {
-    heading: 'Audio & Export',
+    heading: 'Audio & Color',
     items: [
       { title: 'Beat Sync & Audio Ducking', href: '/tools/auto-beat-sync-audio-ducking-editor' },
       { title: 'Cut Quiet Pauses', href: '/tools/cut-quiet-pauses' },
@@ -22,11 +22,10 @@ const TOOL_COLUMNS = [
     ],
   },
   {
-    heading: 'AI & Editing',
+    heading: 'Captions & Highlights',
     items: [
       { title: 'Kinetic Animated Captions', href: '/tools/kinetic-animated-captions-maker' },
-      { title: 'AI Clip Finder & 9:16 Reframe', href: '/tools/ai-clips' },
-      { title: 'Curve Speed Ramp & Blur', href: '/tools/curve-speed-ramp-motion-blur-editor' },
+      { title: 'Highlight Finder & 9:16 Reframe', href: '/tools/ai-clips' },
       { title: 'All 72 Caption Templates', href: '/templates' },
     ],
   },

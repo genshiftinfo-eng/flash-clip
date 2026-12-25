@@ -271,8 +271,8 @@ export function ColorStudioPanel({
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Color Studio</h2>
+      <div className="panel-subbar">
+        <span className="panel-subbar-label">Color Grading</span>
         <div className="row">
           {onToggleSplitCompare && active && (
             <button

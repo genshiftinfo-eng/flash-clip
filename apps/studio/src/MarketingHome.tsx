@@ -4,13 +4,12 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
+  FolderOpen,
   PlayCircle,
   Record,
-  TerminalWindow,
-  UploadSimple,
+  Scissors,
 } from '@phosphor-icons/react'
 import { presets } from '../../../packages/caption-engine'
-import { validMediaUrl } from '../../../packages/shared/model'
 import { Reveal, SiteFooter, SiteHeader } from './components/SiteChrome'
 import { TemplateTile } from './components/TemplateTile'
 import { FeaturesShowcase } from './components/FeaturesShowcase'
@@ -31,33 +30,14 @@ const WAVE_BARS = [
 export function MarketingHome() {
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [url, setUrl] = useState('')
-  const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
 
   useEffect(() => {
     const hash = window.location.hash.replace(/^#/, '').toLowerCase()
-    if (hash === 'editor' || hash === 'captions' || hash === 'downloads' || hash === 'youtube') {
+    if (hash === 'editor' || hash === 'captions') {
       router.replace(hash === 'editor' ? '/editor' : `/editor?panel=${hash}`)
     }
   }, [router])
-
-  function handleSubmit(ev: React.FormEvent) {
-    ev.preventDefault()
-    const clean = url.trim()
-    if (!clean) {
-      router.push('/editor')
-      return
-    }
-    try {
-      const href = validMediaUrl(clean)
-      setError('')
-      setPendingIntent({ kind: 'url', url: href })
-      router.push(`/editor?url=${encodeURIComponent(href)}`)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Enter a valid media URL.')
-    }
-  }
 
   function openFiles(files: File[]) {
     if (!files.length) return
@@ -100,39 +80,32 @@ export function MarketingHome() {
 
         <main className="ql-container">
           <section className="ql-hero">
-            <p className="ql-hero-kicker">AI-first 4K video studio in your browser.</p>
+            <p className="ql-hero-kicker">100% local — your video never leaves your device.</p>
             <h1>Start a new clip</h1>
 
-            <form className="ql-entry-bar" onSubmit={handleSubmit}>
-              <input
-                type="text"
-                aria-label="Paste link or drop video"
-                placeholder="Paste link or drop video"
-                value={url}
-                onChange={(ev) => {
-                  setUrl(ev.target.value)
-                  if (error) setError('')
-                }}
-              />
-              <button type="submit" className="ql-entry-open ql-interactive">
-                Open
+            <div className="ql-local-dropzone-wrap">
+              <button
+                type="button"
+                className="ql-local-dropzone"
+                onClick={() => fileRef.current?.click()}
+              >
+                <FolderOpen size={22} weight="bold" />
+                <strong>Drop a video file or click to open</strong>
+                <span>MP4, MOV, MKV, WebM · Processed locally via WebCodecs</span>
               </button>
-            </form>
-
-            {error && (
-              <p className="ql-entry-error" role="alert">
-                {error}
-              </p>
-            )}
+            </div>
 
             <div className="ql-quick-actions">
               <button
                 type="button"
                 className="ql-quick-btn"
-                onClick={() => fileRef.current?.click()}
+                onClick={() => {
+                  setPendingIntent({ kind: 'project', projectId: 'sample' })
+                  router.push('/editor?project=sample')
+                }}
               >
-                <UploadSimple size={15} weight="regular" />
-                <span>Upload file</span>
+                <PlayCircle size={15} weight="bold" />
+                <span>Try sample clip</span>
               </button>
               <span className="ql-quick-sep" aria-hidden="true">
                 ·
@@ -145,22 +118,8 @@ export function MarketingHome() {
                   router.push('/editor?action=record')
                 }}
               >
-                <Record size={15} weight="regular" />
+                <Record size={15} weight="bold" />
                 <span>Record screen</span>
-              </button>
-              <span className="ql-quick-sep" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                className="ql-quick-btn"
-                onClick={() => {
-                  setPendingIntent({ kind: 'project', projectId: 'sample' })
-                  router.push('/editor?project=sample')
-                }}
-              >
-                <PlayCircle size={15} weight="regular" />
-                <span>Try sample</span>
               </button>
             </div>
           </section>
@@ -200,17 +159,16 @@ export function MarketingHome() {
           <Reveal>
             <section className="ql-beat" aria-labelledby="beat-ai">
               <div className="ql-beat-copy">
-                <h2 id="beat-ai">Direct, don&apos;t scrub.</h2>
+                <h2 id="beat-ai">Cut silence, keep flow.</h2>
                 <p>
-                  Cut silences, remove fillers, reframe to 9:16, and sync captions from one prompt.
+                  Trim pauses automatically, reframe to 9:16, and sync frame-accurate captions locally.
                 </p>
               </div>
 
               <div className="ql-beat-visual" aria-hidden="true">
                 <div className="ql-mock-bar">
-                  <TerminalWindow size={16} weight="duotone" color="#F1F4F6" />
-                  <span>Cut dead air, reframe 9:16, apply Spotlight captions</span>
-                  <span className="ql-mock-kbd">⌘K</span>
+                  <Scissors size={16} weight="bold" />
+                  <span>Auto silence cut · 9:16 subject lock · Spotlight captions</span>
                 </div>
 
                 <div className="ql-mock-chips">

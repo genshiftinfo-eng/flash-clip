@@ -22,6 +22,7 @@ import {
   renderOccludedCaptionFrameAsync,
 } from '../caption-engine'
 import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
+import { resolveAacLcAudioConfig } from './capabilities'
 import type { OverlayVideo } from './layer'
 import type { Progress } from './client'
 
@@ -69,8 +70,14 @@ export async function sequence(
     ...(isAlpha ? { alpha: 'keep' as const } : {}),
     ...(c.hardwareAcceleration ? { hardwareAcceleration: c.hardwareAcceleration } : {}),
   })
+  const aacCfg = !webm ? await resolveAacLcAudioConfig(48000) : null
   const audio =
-    at && !e.muted ? new AudioSampleSource({ codec: webm ? 'opus' : 'aac', bitrate: 192000 }) : null
+    at && !e.muted
+      ? new AudioSampleSource({
+          codec: webm ? 'opus' : aacCfg!.codec,
+          bitrate: webm ? 192000 : aacCfg!.bitrate,
+        })
+      : null
   const output = new Output({
     target,
     format: webm ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }),

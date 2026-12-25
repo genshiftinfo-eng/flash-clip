@@ -35,6 +35,7 @@ const {
   swapTemplateProps,
   spring,
   evaluateConfettiParticles,
+  socialBrandKitStore,
   socialOverlayStore,
   serializeSocialClip,
   getSafeZoneBounds,
@@ -244,6 +245,13 @@ test('Project persistence (readEdit) preserves socialOverlays and safeZone clean
   const tiktokBounds = getSafeZoneBounds('tiktok')
   assert.ok(tiktokBounds.right >= 0.14 && tiktokBounds.bottom >= 0.2)
 
+  const emptyHints = getBrandKitCaptionHints()
+  assert.equal(emptyHints.terms.length, 0)
+
+  socialBrandKitStore.update({
+    displayName: SAMPLE_BRAND_KIT.displayName,
+    handle: SAMPLE_BRAND_KIT.handle,
+  })
   const hints = getBrandKitCaptionHints()
   assert.ok(hints.terms.length >= 1)
   assert.ok(hints.prompt.includes('Creator brand terms:'))

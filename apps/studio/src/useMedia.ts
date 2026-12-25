@@ -1,18 +1,13 @@
 import { splitWords } from '../../../packages/caption-engine'
-import { saveMedia } from '../../../packages/storage/downloads'
 import { saveProject, requireSpace, EditConflict } from '../../../packages/storage/safety'
-import { sitePattern } from '../../extension/detect'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { data, projectList, read, remove, store, type Job } from '../../../packages/storage'
-import { inspect, importUrl, type Progress } from '../../../packages/media-core/client'
+import { inspect, type Progress } from '../../../packages/media-core/client'
 import {
-  bound,
   newEdit,
   safeName,
-  validMediaUrl,
   type Edit,
   type Project,
-  type Range,
   type Info,
 } from '../../../packages/shared/model'
 export type Work = (
@@ -22,7 +17,6 @@ export type Work = (
 import { exportJobs, recover, deleteExport, type ExportSettings } from '../../../packages/storage/jobs'
 import { hasMultiTrackAudioClips, renderMultiTrackMixdownWav } from './lib/audio/audio-exporter'
 export type { ExportSettings }
-export const extension = typeof chrome !== 'undefined' && !!chrome.runtime?.id
 
 const FALLBACK_SAMPLE_INFO: Info & { bytes: number } = {
   bytes: 8897422,
@@ -216,6 +210,55 @@ export function useMedia(toast: (s: string) => void) {
     if (nextName === proj.asset.name) return
     commit({ ...proj, modified: Date.now(), asset: { ...proj.asset, name: nextName } })
   }
+  async function renameProject(id: string, nextBase: string) {
+    const cleaned = safeName(nextBase.trim())
+    if (!cleaned) return
+    if (last.current?.asset.id === id) {
+      rename(cleaned)
+      return
+    }
+    const existing = await (await data()).get('projects', id)
+    if (!existing) return
+    const extMatch = existing.asset.name.match(/(\.[^.]+)$/)
+    const ext = extMatch ? extMatch[1] : ''
+    const nextName = cleaned.endsWith(ext) ? cleaned : cleaned + ext
+    const updated: Project = {
+      ...existing,
+      modified: Date.now(),
+      asset: { ...existing.asset, name: nextName },
+    }
+    await persist(updated)
+    await refresh()
+  }
+  async function duplicateProject(id: string) {
+    const existing =
+      id === 'sample'
+        ? sample.current
+        : last.current?.asset.id === id
+          ? last.current
+          : await (await data()).get('projects', id)
+    if (!existing) return
+    const blob = id === 'sample' ? await getFile() : await read(id)
+    if (!blob) {
+      toast('Source video unavailable for duplication.')
+      return
+    }
+    const newId = crypto.randomUUID()
+    const extMatch = existing.asset.name.match(/(\.[^.]+)$/)
+    const ext = extMatch ? extMatch[1] : '.mp4'
+    const base = existing.asset.name.replace(/\.[^.]+$/, '')
+    await store(newId, blob)
+    const copy: Project = {
+      ...existing,
+      modified: Date.now(),
+      revision: undefined,
+      asset: { ...existing.asset, id: newId, name: `${base} Copy${ext}` },
+      edit: structuredClone(existing.edit),
+    }
+    await persist(copy)
+    await refresh()
+    toast(`Duplicated ${base}.`)
+  }
   function history(isUndo: boolean) {
     const from = isUndo ? undoStack : redoStack
     if (!project || !from.length) return
@@ -237,7 +280,7 @@ export function useMedia(toast: (s: string) => void) {
     setProject(p)
     undoSet([])
     redoSet([])
-    if (!extension && (id !== 'sample' || location.hash !== '#captions')) safeSetStorage('flash-current', id)
+    if (id !== 'sample' || location.hash !== '#captions') safeSetStorage('flash-current', id)
   }
   useEffect(
     () => () => {
@@ -251,24 +294,17 @@ export function useMedia(toast: (s: string) => void) {
     if (!response.ok) throw Error('Sample unavailable.')
     return response.blob()
   }
-  async function addMedia(item: File | string, signal: AbortSignal, progress: Progress) {
+  async function addMedia(item: File, signal: AbortSignal, progress: Progress) {
     const id = crypto.randomUUID()
     try {
-      const remote = typeof item === 'string'
       progress('Saving source on device')
-      if (!remote) await requireSpace(item.size)
+      await requireSpace(item.size)
       signal.throwIfAborted()
-      const blob = remote ? await importUrl(item, id, signal, progress) : await store(id, item, signal)
-      const name = remote
-        ? safeName(decodeURIComponent(new URL(item).pathname.split('/').pop() || 'Video')).replace(
-            /\.m3u8$/i,
-            '.mp4',
-          )
-        : item.name
+      const blob = await store(id, item, signal)
       const info = await inspect(blob, signal, progress)
       signal.throwIfAborted()
       const p: Project = {
-        asset: { name, id, bytes: blob.size, info },
+        asset: { name: item.name, id, bytes: blob.size, info },
         edit: newEdit(info.duration),
         modified: Date.now(),
       }
@@ -279,7 +315,7 @@ export function useMedia(toast: (s: string) => void) {
       throw err
     }
   }
-  function importMedia(items: (File | string)[]) {
+  function importMedia(items: File[]) {
     return work('Opening media', async (signal, progress) => {
       let id = ''
       const failures: string[] = []
@@ -291,7 +327,7 @@ export function useMedia(toast: (s: string) => void) {
           )
         } catch (e) {
           if (signal.aborted || items.length === 1) throw e
-          failures.push(typeof item === 'string' ? 'Remote media' : item.name)
+          failures.push(item.name)
         }
       }
       if (id) await open(id)
@@ -315,7 +351,7 @@ export function useMedia(toast: (s: string) => void) {
     window.addEventListener('pointerup', release)
     ;(async () => {
       const captionDemo = location.hash === '#captions'
-      const savedKey = extension || captionDemo ? 'sample' : safeGetStorage('flash-current') || 'sample'
+      const savedKey = captionDemo ? 'sample' : safeGetStorage('flash-current') || 'sample'
       const info = await fetchSampleInfo()
       if (!live) return
       if (info) {
@@ -341,47 +377,6 @@ export function useMedia(toast: (s: string) => void) {
       }
       await withTimeout(recover(), 2500, 'Recovery timed out').catch(() => {})
       await withTimeout(refresh(), 2500, 'Library refresh timed out').catch(() => {})
-      if (extension) {
-        const token = location.hash.slice(1)
-        if (/^[a-f0-9-]{36}$/.test(token)) {
-          const payload = (await chrome.storage.session.get(token))[token] as
-            | { url: string; download?: boolean; audio?: boolean; range?: Range; expires: number }
-            | undefined
-          if (!payload)
-            throw Error('This transfer is no longer available. Reopen the media from the extension.')
-          if (payload) {
-            await chrome.storage.session.remove(token)
-            window.history.replaceState(null, '', location.pathname)
-            if (!(payload.expires > Date.now()))
-              throw Error('This link expired. Open the video from the extension again.')
-            const original = validMediaUrl(payload.url)
-            if (!(await chrome.permissions.contains({ origins: [sitePattern(original)] })))
-              throw Error('Allow access to this media host from the extension first.')
-            if (payload.download) {
-              await work('Opening detected audio', async (signal, progress) => {
-                await saveMedia(original, signal, progress)
-                await refresh()
-                location.hash = 'downloads'
-              })
-              return
-            }
-            await work('Opening detected video', async (signal, progress) => {
-              const id = await addMedia(original, signal, progress)
-              if (payload.range) {
-                const db = await data()
-                const project = await db.get('projects', id)
-                if (!project) throw Error('Project is missing')
-                const info = project.asset.info
-                project.edit.range = bound(payload.range, info.duration, 1 / info.fps)
-                await persist(project)
-              }
-              await open(id)
-              if (payload.audio && last.current?.asset.info.audio)
-                window.dispatchEvent(new Event('extract-audio'))
-            })
-          }
-        }
-      }
     })().catch((e) => toast(e instanceof Error ? e.message : String(e)))
     return () => {
       live = false
@@ -465,6 +460,8 @@ export function useMedia(toast: (s: string) => void) {
     loadSample,
     patch,
     rename,
+    renameProject,
+    duplicateProject,
     history,
     canUndo: !!undoStack.length,
     canRedo: !!redoStack.length,

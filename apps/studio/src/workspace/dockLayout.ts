@@ -17,7 +17,6 @@ export const DOCK_PANEL_IDS: readonly DockPanelId[] = [
 
 export const TOOL_BROWSER_TABS: readonly Tool[] = [
   'Media',
-  'Downloads',
   'Captions',
   'AI Clips',
   'Audio',

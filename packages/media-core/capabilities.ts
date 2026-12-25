@@ -324,3 +324,102 @@ export async function probeStudioHardwareSummary(): Promise<{
     label: p4k.hardwareAccelerated ? 'Hardware GPU' : 'WebCodecs Ready',
   }
 }
+
+export type AacLcAudioConfig = {
+  codec: 'aac'
+  fullCodecString: 'mp4a.40.2'
+  sampleRate: 48000 | 44100
+  numberOfChannels: 2
+  bitrate: number
+  nativeWebCodecs: boolean
+}
+
+/**
+ * Probes WebCodecs AudioEncoder for universal AAC-LC (mp4a.40.2) at 48 kHz or 44.1 kHz
+ * so exported MP4/M4A files play cleanly across iOS, macOS, and Windows.
+ */
+export async function resolveAacLcAudioConfig(preferredSampleRate = 48000): Promise<AacLcAudioConfig> {
+  const rates: readonly (48000 | 44100)[] =
+    preferredSampleRate === 44100 ? [44100, 48000] : [48000, 44100]
+  const bitrate = 192000
+
+  if (typeof AudioEncoder !== 'undefined' && typeof AudioEncoder.isConfigSupported === 'function') {
+    for (const sampleRate of rates) {
+      try {
+        const res = await AudioEncoder.isConfigSupported({
+          codec: 'mp4a.40.2',
+          sampleRate,
+          numberOfChannels: 2,
+          bitrate,
+        })
+        if (res.supported) {
+          return {
+            codec: 'aac',
+            fullCodecString: 'mp4a.40.2',
+            sampleRate,
+            numberOfChannels: 2,
+            bitrate,
+            nativeWebCodecs: true,
+          }
+        }
+      } catch {
+        // Probe next sample rate or fall back to WASM AAC-LC encoder
+      }
+    }
+  }
+
+  return {
+    codec: 'aac',
+    fullCodecString: 'mp4a.40.2',
+    sampleRate: preferredSampleRate === 44100 ? 44100 : 48000,
+    numberOfChannels: 2,
+    bitrate,
+    nativeWebCodecs: false,
+  }
+}
+
+export type LocalExportRiskResult = {
+  constrainedDevice: boolean
+  exceeds1080p: boolean
+  exceeds5Minutes: boolean
+  warning: string | null
+}
+
+/**
+ * Detects mobile browsers or low-RAM tabs attempting >1080p or >5-minute local exports
+ * and returns a clear, non-blocking stability warning.
+ */
+export function evaluateLocalExportRisk(params: {
+  width: number
+  height: number
+  durationSec: number
+  deviceMemoryGb?: number
+  isMobileDevice?: boolean
+  isAudioOnly?: boolean
+  isStreamCopy?: boolean
+}): LocalExportRiskResult {
+  if (params.isAudioOnly || params.isStreamCopy) {
+    return { constrainedDevice: false, exceeds1080p: false, exceeds5Minutes: false, warning: null }
+  }
+  const lowRam = typeof params.deviceMemoryGb === 'number' && params.deviceMemoryGb > 0 && params.deviceMemoryGb <= 4
+  const constrainedDevice = Boolean(params.isMobileDevice || lowRam)
+  const exceeds1080p = Math.max(params.width, params.height) > 1920 || Math.min(params.width, params.height) > 1080
+  const exceeds5Minutes = Number.isFinite(params.durationSec) && params.durationSec > 300
+
+  if (!constrainedDevice || (!exceeds1080p && !exceeds5Minutes)) {
+    return { constrainedDevice, exceeds1080p, exceeds5Minutes, warning: null }
+  }
+
+  const reasons: string[] = []
+  if (exceeds1080p) reasons.push(`above 1080p (${params.width}×${params.height})`)
+  if (exceeds5Minutes) reasons.push('longer than 5 minutes')
+  const deviceLabel = params.isMobileDevice ? 'Mobile browsers' : 'Low-memory tabs (≤4 GB RAM)'
+
+  return {
+    constrainedDevice,
+    exceeds1080p,
+    exceeds5Minutes,
+    warning: `${deviceLabel} may run out of memory during local exports ${reasons.join(' and ')}. For fastest stability, try 1080p or shorter clips — or keep this tab in focus while rendering.`,
+  }
+}
+

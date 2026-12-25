@@ -28,7 +28,7 @@ import {
 } from '../caption-engine'
 import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
 import { read } from '../storage'
-import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
+import { probeEncoderSupport, recommendedBitrateMbps, resolveAacLcAudioConfig } from './capabilities'
 import { generatePresetLut3D, isColorGradeActive, loadStoredCubeLut } from './colorStudio'
 import { WebGL2Compositor } from './compositor'
 import type { OverlayVideo } from './layer'
@@ -66,6 +66,7 @@ export async function muxWithPreRenderedMixdown(
         target,
         format: format === 'WAV' ? new WavOutputFormat() : new Mp4OutputFormat({ fastStart: false }),
       })
+      const aacCfg = format === 'M4A' ? await resolveAacLcAudioConfig(48000) : null
       const conversion = await Conversion.init({
         input: mixdownInput,
         output,
@@ -73,7 +74,12 @@ export async function muxWithPreRenderedMixdown(
         audio:
           format === 'WAV'
             ? { codec: 'pcm-s16', forceTranscode: true }
-            : { codec: 'aac', bitrate: 192000, forceTranscode: true },
+            : {
+                codec: aacCfg!.codec,
+                sampleRate: aacCfg!.sampleRate,
+                bitrate: aacCfg!.bitrate,
+                forceTranscode: true,
+              },
       })
       if (!conversion.isValid) {
         throw Error('Could not encode audio mixdown in the selected format.')
@@ -119,21 +125,27 @@ export async function muxWithPreRenderedMixdown(
     let stageCanvas: OffscreenCanvas | null = null
     let stageCtx: OffscreenCanvasRenderingContext2D | null = null
     if (gradeActive && e.colorGrade) {
-      glCanvas = new OffscreenCanvas(w, h)
-      glComp = WebGL2Compositor.create(glCanvas)
-      if (glComp) {
-        stageCanvas = new OffscreenCanvas(w, h)
-        stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
-        if (e.colorGrade.customLutId) {
-          const lut = await loadStoredCubeLut(
-            e.colorGrade.customLutId,
-            e.colorGrade.customLutName || 'Custom LUT',
-            read,
-          )
-          if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
-        } else if (e.colorGrade.preset !== 'none') {
-          glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+      try {
+        glCanvas = new OffscreenCanvas(w, h)
+        glComp = WebGL2Compositor.create(glCanvas)
+        if (glComp) {
+          stageCanvas = new OffscreenCanvas(w, h)
+          stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
+          if (e.colorGrade.customLutId) {
+            const lut = await loadStoredCubeLut(
+              e.colorGrade.customLutId,
+              e.colorGrade.customLutName || 'Custom LUT',
+              read,
+            )
+            if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
+          } else if (e.colorGrade.preset !== 'none') {
+            glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+          }
         }
+      } catch {
+        glComp?.dispose()
+        glComp = null
+        glCanvas = null
       }
     }
 
@@ -150,9 +162,10 @@ export async function muxWithPreRenderedMixdown(
       hardwareAcceleration: c.hardwareAcceleration || probe.accelerationMode,
     })
 
+    const aacCfg = !webm ? await resolveAacLcAudioConfig(48000) : null
     const audioSource = new AudioSampleSource({
-      codec: webm ? 'opus' : 'aac',
-      bitrate: 192000,
+      codec: webm ? 'opus' : aacCfg!.codec,
+      bitrate: webm ? 192000 : aacCfg!.bitrate,
     })
 
     const output = new Output({

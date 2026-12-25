@@ -10,7 +10,7 @@
     "jsx": "react-jsx",
     "isolatedModules": true,
     "skipLibCheck": true,
-    "types": ["chrome", "node"]
+    "types": ["node"]
   },
   "include": ["apps", "packages"],
   "exclude": ["**/node_modules/**", "apps/studio/public/**", "apps/studio/out/**", "**/.next/**"]
