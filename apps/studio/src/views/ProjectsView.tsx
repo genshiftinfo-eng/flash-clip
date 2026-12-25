@@ -18,6 +18,7 @@ import { data, projectList, read, remove, store, type Job } from '../../../../pa
 import { deleteExport } from '../../../../packages/storage/jobs'
 import { SiteFooter, SiteHeader } from '../components/SiteChrome'
 import { setPendingIntent } from '../lib/pendingMedia'
+import { sanitizeEditForExport } from '../lib/api-keys/store'
 
 function formatDuration(seconds: number) {
   const total = Math.max(0, Math.round(seconds || 0))
@@ -127,7 +128,7 @@ export function ProjectsView() {
         version: 1,
         app: 'Qlipix',
         exportedAt: new Date().toISOString(),
-        project,
+        project: sanitizeEditForExport(project),
       },
       null,
       2,

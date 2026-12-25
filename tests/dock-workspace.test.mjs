@@ -72,7 +72,7 @@ test('dockLayout constants define all 5 NLE panels with safe minimum dimensions 
 })
 
 test('isToolBrowserTab routes asset-heavy rail modes to Tool Browser and Trim/Frame to Inspector', () => {
-  for (const tab of ['Media', 'Downloads', 'Captions', 'AI Clips', 'Audio', 'Exports']) {
+  for (const tab of ['Media', 'Captions', 'AI Clips', 'Audio', 'Exports']) {
     assert.equal(isToolBrowserTab(tab), true, `${tab} should route to tool-browser`)
   }
   for (const tab of ['Trim', 'Frame']) {

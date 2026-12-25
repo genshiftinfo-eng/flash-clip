@@ -1,3 +1,5 @@
+import type { Edit, OcclusionMode } from '../shared/model'
+
 export type LayoutEngineId =
   | 'karaoke-2line'
   | 'focal-pop'
@@ -81,6 +83,7 @@ export type CaptionPresetConfig = {
   typographyPair: TypographyPairSpec
   surfaceMaterial: SurfaceMaterialId
   palette: StudioPaletteSpec
+  occlusionMode?: OcclusionMode
 }
 
 const DEFAULT_SHADOW_STACK = {
@@ -1039,6 +1042,7 @@ export function buildCuratedPresetCatalog(targetCount = 132): readonly CaptionPr
         typographyPair,
         surfaceMaterial: material,
         palette,
+        ...(layout === 'vocal-behind-subject' ? { occlusionMode: 'auto-hero-behind' as OcclusionMode } : {}),
       }
 
       const sig = signatureOf(config)
@@ -1093,4 +1097,25 @@ export const SURFACE_MATERIAL_LABELS: Record<SurfaceMaterialId, string> = {
   'brutalist-hard-card': 'Brutalist Hard Card',
   'double-sticker-stroke': 'Double Sticker Stroke',
   'blend-difference': 'Blend Difference',
+}
+
+export const OCCLUSION_MODE_LABELS: Record<OcclusionMode, string> = {
+  none: 'Off (Foreground)',
+  'auto-hero-behind': 'Auto Hero Behind (Vocal Echo)',
+  'behind-subject': 'Always Behind Subject',
+}
+
+export function resolveOcclusionMode(
+  edit: Edit,
+  preset?: CaptionPresetConfig,
+): OcclusionMode {
+  const override = edit.motionPresetOverrides?.occlusionMode
+  if (override) return override
+  const effectiveLayout =
+    (edit.motionPresetOverrides?.layoutEngine as LayoutEngineId | undefined) || preset?.layoutEngine
+  if (preset?.occlusionMode) return preset.occlusionMode
+  if (effectiveLayout === 'vocal-behind-subject') return 'auto-hero-behind'
+  if (edit.visuals?.captionsBehindSubject) return 'behind-subject'
+  if (edit.words.some((w) => w.behindSubject)) return 'auto-hero-behind'
+  return 'none'
 }

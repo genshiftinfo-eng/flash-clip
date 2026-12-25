@@ -4,12 +4,19 @@ import {
   type EnrichedPhrase,
   type EnrichedWord,
 } from './enricher'
-import type {
-  ActiveWordShaderId,
-  CaptionPresetConfig,
-  LayoutEngineId,
-  SurfaceMaterialId,
+import {
+  STUDIO_PALETTES,
+  TYPOGRAPHY_PAIRS,
+  type ActiveWordShaderId,
+  type CaptionPresetConfig,
+  type LayoutEngineId,
+  type SurfaceMaterialId,
 } from './presetEngine'
+import {
+  renderIgStoryGooey,
+  renderSpatial4Corner,
+  renderSwissBento,
+} from './viralLayouts'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -194,10 +201,10 @@ function paintStyledWord(
   ctx: Context,
   spec: WordVisualSpec,
   preset: CaptionPresetConfig,
-  fillStyle: string,
+  fillStyle: string | CanvasGradient,
   scaleFactor: number,
   align: 'center' | 'left' = 'center',
-  overrideColor?: string,
+  overrideColor?: string | CanvasGradient,
 ) {
   const pal = preset.palette
   const mat = preset.surfaceMaterial
@@ -358,11 +365,11 @@ function drawSurfaceBackdrop(
 
   ctx.save()
   if (mat === 'frosted-glass-specular') {
-    // Ambient backdrop drop shadow
+    // Ambient elevation drop shadow + frosted obsidian glass base
     ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)'
-    ctx.shadowOffsetY = Math.max(6, basePx * 0.16)
-    ctx.shadowBlur = Math.max(14, basePx * 0.42)
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'
+    ctx.shadowOffsetY = Math.max(8, basePx * 0.18)
+    ctx.shadowBlur = Math.max(18, basePx * 0.46)
     const grad = ctx.createLinearGradient(0, topY, 0, bottomY)
     grad.addColorStop(0, pal.pillSurface)
     grad.addColorStop(1, 'rgba(10, 11, 16, 0.84)')
@@ -372,18 +379,31 @@ function drawSurfaceBackdrop(
     ctx.fill()
     ctx.restore()
 
-    // Crisp 1px top specular border (`rgba(255,255,255,0.28)`) + subtle hairline perimeter
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)'
-    ctx.lineWidth = 1.2
+    // Upper specular frosted sheen band (simulates studio glass refraction)
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(boxX, topY, boxW, boxH, r)
+    ctx.clip()
+    const sheen = ctx.createLinearGradient(0, topY, 0, topY + boxH * 0.44)
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.11)')
+    sheen.addColorStop(0.6, 'rgba(255, 255, 255, 0.025)')
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = sheen
+    ctx.fillRect(boxX, topY, boxW, boxH * 0.44)
+    ctx.restore()
+
+    // Crisp hairline perimeter + 1px top specular border (`rgba(255,255,255,0.28)`)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)'
+    ctx.lineWidth = 1.15
     ctx.beginPath()
     ctx.roundRect(boxX, topY, boxW, boxH, r)
     ctx.stroke()
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
-    ctx.lineWidth = 1.5
+    ctx.lineWidth = 1.35
     ctx.beginPath()
-    ctx.moveTo(boxX + r, topY + 0.75)
-    ctx.lineTo(boxX + boxW - r, topY + 0.75)
+    ctx.moveTo(boxX + r * 0.85, topY + 0.75)
+    ctx.lineTo(boxX + boxW - r * 0.85, topY + 0.75)
     ctx.stroke()
   } else if (mat === 'brutalist-hard-card') {
     // Solid hard-offset structural block (+5px, +5px)
@@ -404,40 +424,77 @@ function drawSurfaceBackdrop(
   } else if (mat === 'gooey-merged-pill') {
     // Organic merged multi-line IG Story pill silhouette with smooth concave shoulder fillets
     const pillPadX = basePx * 0.36
-    const pillPadY = basePx * 0.18
+    const pillPadY = basePx * 0.19
     const cornerR = basePx * 0.26
 
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.38)'
-    ctx.shadowOffsetY = Math.max(5, basePx * 0.12)
-    ctx.shadowBlur = Math.max(12, basePx * 0.34)
-    ctx.fillStyle = pal.pillSurface
-
-    for (let li = 0; li < lines.length; li++) {
-      const line = lines[li]
+    const rects = lines.map((line) => {
       const lw = line.width + pillPadX * 2
       const lh = line.height + pillPadY * 2
       const lx = alignLeft ? -pillPadX : -lw / 2
       const ly = line.y - line.height / 2 - pillPadY
-      ctx.beginPath()
-      ctx.roundRect(lx, ly, lw, lh, cornerR)
-      ctx.fill()
+      return { x: lx, y: ly, w: lw, h: lh, r: lx + lw, b: ly + lh }
+    })
 
-      // Concave bridge between consecutive lines to create seamless merged-pill union
-      if (li < lines.length - 1) {
-        const next = lines[li + 1]
-        const nlw = next.width + pillPadX * 2
-        const bridgeW = Math.min(lw, nlw) - cornerR * 0.35
-        const bridgeX = alignLeft ? -pillPadX : -bridgeW / 2
-        const bridgeTop = ly + lh - pillPadY * 1.15
-        const bridgeBottom = next.y - next.height / 2 - pillPadY + pillPadY * 1.15
-        if (bridgeBottom > bridgeTop - basePx * 0.2) {
-          ctx.fillRect(
-            bridgeX,
-            Math.min(bridgeTop, bridgeBottom) - basePx * 0.06,
-            Math.max(10, bridgeW),
-            Math.abs(bridgeBottom - bridgeTop) + basePx * 0.24,
-          )
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)'
+    ctx.shadowOffsetY = Math.max(6, basePx * 0.14)
+    ctx.shadowBlur = Math.max(14, basePx * 0.36)
+    ctx.fillStyle = pal.pillSurface
+
+    // Draw primary rounded pill bars
+    for (const rc of rects) {
+      ctx.beginPath()
+      ctx.roundRect(rc.x, rc.y, rc.w, rc.h, cornerR)
+      ctx.fill()
+    }
+
+    // Bridge seam + smooth concave shoulder fillets without double-casting shadow
+    ctx.shadowColor = 'transparent'
+    for (let li = 0; li < rects.length - 1; li++) {
+      const topRc = rects[li]
+      const botRc = rects[li + 1]
+      const joinLeft = Math.max(topRc.x, botRc.x)
+      const joinRight = Math.min(topRc.r, botRc.r)
+      const seamTop = topRc.b - cornerR * 0.65
+      const seamBot = botRc.y + cornerR * 0.65
+      const seamH = Math.max(basePx * 0.18, seamBot - seamTop)
+
+      if (joinRight > joinLeft + 4) {
+        ctx.fillRect(joinLeft, seamTop, joinRight - joinLeft, seamH)
+      }
+
+      // Concave fillets on left & right shoulders where a narrower line meets a wider line
+      const drawConcaveFillet = (cornerX: number, cornerY: number, dirX: number, dirY: number, radius: number) => {
+        if (radius < 2) return
+        ctx.beginPath()
+        ctx.moveTo(cornerX, cornerY)
+        ctx.lineTo(cornerX + dirX * radius, cornerY)
+        ctx.quadraticCurveTo(cornerX, cornerY, cornerX, cornerY + dirY * radius)
+        ctx.closePath()
+        ctx.fill()
+      }
+
+      // Left shoulder difference
+      const leftDelta = Math.abs(botRc.x - topRc.x)
+      const leftF = Math.min(cornerR * 0.72, leftDelta * 0.68)
+      if (leftF > 2.5) {
+        if (botRc.x > topRc.x) {
+          // Top line wider on left -> concave fillet tucked under top bar on left of bottom bar
+          drawConcaveFillet(botRc.x, topRc.b, -1, 1, leftF)
+        } else {
+          // Bottom line wider on left -> concave fillet tucked above bottom bar on left of top bar
+          drawConcaveFillet(topRc.x, botRc.y, -1, -1, leftF)
+        }
+      }
+
+      // Right shoulder difference
+      const rightDelta = Math.abs(botRc.r - topRc.r)
+      const rightF = Math.min(cornerR * 0.72, rightDelta * 0.68)
+      if (rightF > 2.5) {
+        if (botRc.r < topRc.r) {
+          drawConcaveFillet(botRc.r, topRc.b, 1, 1, rightF)
+        } else {
+          drawConcaveFillet(topRc.r, botRc.y, 1, -1, rightF)
         }
       }
     }
@@ -552,16 +609,24 @@ export function renderMotionCaption(
   if (!e.words.length || activeWordIndex < 0) return
 
   const overrides = e.motionPresetOverrides
+  const resolvedPair =
+    (overrides?.typographyPairId ? TYPOGRAPHY_PAIRS[overrides.typographyPairId] : undefined) ??
+    basePreset.typographyPair
+  const resolvedPaletteBase =
+    (overrides?.paletteId ? STUDIO_PALETTES[overrides.paletteId] : undefined) ??
+    basePreset.palette
+
   const preset: CaptionPresetConfig = overrides
     ? {
         ...basePreset,
         layoutEngine: (overrides.layoutEngine as LayoutEngineId) || basePreset.layoutEngine,
         activeWordShader: (overrides.activeWordShader as ActiveWordShaderId) || basePreset.activeWordShader,
         surfaceMaterial: (overrides.surfaceMaterial as SurfaceMaterialId) || basePreset.surfaceMaterial,
+        typographyPair: resolvedPair,
         palette: {
-          ...basePreset.palette,
-          heroAccent: overrides.accentColor || basePreset.palette.heroAccent,
-          primaryText: overrides.textColor || basePreset.palette.primaryText,
+          ...resolvedPaletteBase,
+          heroAccent: overrides.accentColor || resolvedPaletteBase.heroAccent,
+          primaryText: overrides.textColor || resolvedPaletteBase.primaryText,
         },
       }
     : basePreset
@@ -573,6 +638,19 @@ export function renderMotionCaption(
 
   const phrase: EnrichedPhrase | undefined = enriched.phrases[activeEnriched.phraseIndex]
   if (!phrase || !phrase.words.length) return
+
+  if (preset.layoutEngine === 'spatial-4corner') {
+    renderSpatial4Corner(ctx, e, t, preset, phrase)
+    return
+  }
+  if (preset.layoutEngine === 'swiss-bento') {
+    renderSwissBento(ctx, e, t, preset, phrase)
+    return
+  }
+  if (preset.layoutEngine === 'ig-story-gooey') {
+    renderIgStoryGooey(ctx, e, t, preset, phrase)
+    return
+  }
 
   const w = ctx.canvas.width
   const h = ctx.canvas.height
@@ -586,9 +664,7 @@ export function renderMotionCaption(
         ? 1.32
         : preset.layoutEngine === 'editorial-cinema'
           ? 0.88
-          : preset.layoutEngine === 'swiss-bento'
-            ? 0.94
-            : 1.0
+          : 1.0
 
   const basePx = Math.min(h * 0.072, w * 0.088) * e.size * layoutBoost
   const elapsed = Math.max(0, t - activeEnriched.start)
@@ -679,15 +755,8 @@ export function renderMotionCaption(
   // 1. Surface Material Backdrop (Frosted Glass Specular / Gooey Merged Pill / Brutalist Hard Card)
   drawSurfaceBackdrop(ctx, lines, preset, basePx, anchor.alignLeft)
 
-  // Swiss Bento / Editorial Cinema structural hairline accent
-  if (preset.layoutEngine === 'swiss-bento' && lines.length) {
-    const topY = lines[0].y - lines[0].height / 2 - basePx * 0.08
-    const botY = lines[lines.length - 1].y + lines[lines.length - 1].height / 2 + basePx * 0.08
-    ctx.save()
-    ctx.fillStyle = preset.palette.heroAccent
-    ctx.fillRect(-basePx * 0.24, topY, Math.max(3, basePx * 0.075), botY - topY)
-    ctx.restore()
-  } else if (preset.layoutEngine === 'editorial-cinema' && lines.length) {
+  // Editorial Cinema structural hairline accent
+  if (preset.layoutEngine === 'editorial-cinema' && lines.length) {
     const ruleW = Math.min(maxLineWidth * 0.42, basePx * 3.4)
     const topY = lines[0].y - lines[0].height / 2 - basePx * 0.18
     ctx.save()
@@ -773,14 +842,19 @@ export function renderMotionCaption(
     if (shader === 'karaoke-gradient-wipe' && isActive) {
       // Base inactive word pass
       paintStyledWord(ctx, spec, preset, pal.inactiveText, fitScale)
-      // Clipped left-to-right sweep pass in heroAccent
+      // Clipped left-to-right luminous gradient sweep pass
       ctx.save()
       const clipLeft = -spec.width / 2 - spec.px * 0.25
-      const clipW = (spec.width + spec.px * 0.5) * clamp(progress * 1.04, 0, 1)
+      const clipSpan = spec.width + spec.px * 0.5
+      const clipW = clipSpan * clamp(progress * 1.04, 0, 1)
       ctx.beginPath()
       ctx.rect(clipLeft, -spec.ascentHeight, clipW, spec.ascentHeight * 2)
       ctx.clip()
-      paintStyledWord(ctx, spec, preset, pal.heroAccent, fitScale)
+      const wipeGrad = ctx.createLinearGradient(clipLeft, 0, clipLeft + Math.max(12, clipSpan), 0)
+      wipeGrad.addColorStop(0, pal.heroAccent)
+      wipeGrad.addColorStop(clamp(progress * 0.92, 0.08, 0.94), '#FFFDF7')
+      wipeGrad.addColorStop(1, pal.heroAccent)
+      paintStyledWord(ctx, spec, preset, wipeGrad, fitScale)
       ctx.restore()
     } else {
       paintStyledWord(ctx, spec, preset, fillColor, fitScale)

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowCounterClockwise, Columns, UploadSimple, X } from '@phosphor-icons/react'
 import {
   COLOR_PRESETS,
@@ -10,13 +10,25 @@ import {
   isColorGradeActive,
   parseCubeLut,
 } from '../../../packages/media-core/colorStudio'
-import { DEFAULT_VISUAL_EFFECTS, FILTERS_41 } from '../../../packages/media-core/visualEffects'
+import {
+  DEFAULT_VISUAL_EFFECTS,
+  FILTERS_41,
+  getFilterCss,
+} from '../../../packages/media-core/visualEffects'
 import { store } from '../../../packages/storage'
 import type { ColorGrade, ColorPresetId, HslBandKey } from '../../../packages/shared/model'
-import { Icon, Slider, type Controls } from './common'
+import { Icon, Slider, type Controls, type StagePreviewOverride } from './common'
+import { InspectorAccordion, VisualPreviewCard } from './components/VisualPreviewCard'
+import {
+  bakeColorLookThumbnail,
+  bakeFilterThumbnail,
+  useVideoFrameSnapshot,
+} from './lib/useVideoFrameSnapshot'
 
-type ColorTab = 'looks' | 'hsl' | 'wheels' | 'scopes'
+type ColorTab = 'looks' | 'filters' | 'hsl' | 'wheels' | 'scopes'
 type ScopeMode = 'waveform' | 'parade' | 'vectorscope' | 'histogram'
+
+const FILTER_CATS = ['All', 'Film', 'Light', 'Lens', 'Retro', 'Glitch', 'Stylize'] as const
 
 function LiveVideoScopes({ mode }: { mode: ScopeMode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -148,21 +160,35 @@ function LiveVideoScopes({ mode }: { mode: ScopeMode }) {
 
 export function ColorStudioPanel({
   c,
+  videoRef,
   splitCompare = false,
   onToggleSplitCompare,
+  onPreview,
 }: {
   c: Controls
+  videoRef?: RefObject<HTMLVideoElement | null>
   splitCompare?: boolean
   onToggleSplitCompare?: (next?: boolean) => void
+  onPreview?: (preview: StagePreviewOverride) => void
 }) {
-  const { e, set, toast } = c
+  const { e, set, toast, asset, t } = c
   const [tab, setTab] = useState<ColorTab>('looks')
+  const [filterCat, setFilterCat] = useState<string>('All')
   const [selectedBand, setSelectedBand] = useState<HslBandKey>('red')
   const [scopeMode, setScopeMode] = useState<ScopeMode>('waveform')
   const [lutMeta, setLutMeta] = useState<{ size: number; title: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const grade: ColorGrade = e.colorGrade ?? DEFAULT_COLOR_GRADE
+  const visuals = e.visuals ?? DEFAULT_VISUAL_EFFECTS
   const active = isColorGradeActive(grade)
+
+  const snap = useVideoFrameSnapshot(videoRef, asset, t)
+
+  useEffect(() => {
+    return () => {
+      onPreview?.(null)
+    }
+  }, [tab, onPreview])
 
   const updateGrade = (patch: Partial<ColorGrade>) => {
     set({
@@ -174,6 +200,7 @@ export function ColorStudioPanel({
   }
 
   const pickPreset = (presetId: ColorPresetId) => {
+    onPreview?.(null)
     const next = createColorPreset(presetId)
     set({ colorGrade: next })
     setLutMeta(null)
@@ -235,12 +262,17 @@ export function ColorStudioPanel({
     b: [0, 0.25, 0.5, 0.75, 1],
   }
 
-  const visuals = e.visuals ?? DEFAULT_VISUAL_EFFECTS
+  const visibleFilters =
+    filterCat === 'All'
+      ? FILTERS_41
+      : FILTERS_41.filter((f) => f.id === 'none' || f.category === filterCat)
+
+  const hasActiveLook = grade.enabled && (grade.preset !== 'none' || Boolean(grade.customLutId))
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Color Studio</h2>
+      <div className="panel-subbar">
+        <span className="panel-subbar-label">Color Grading</span>
         <div className="row">
           {onToggleSplitCompare && active && (
             <button
@@ -253,11 +285,15 @@ export function ColorStudioPanel({
               Split
             </button>
           )}
-          {active && (
+          {(active || visuals.filterId !== 'none') && (
             <Icon
               label="Reset color grade"
               onClick={() => {
-                set({ colorGrade: DEFAULT_COLOR_GRADE })
+                onPreview?.(null)
+                set({
+                  colorGrade: DEFAULT_COLOR_GRADE,
+                  visuals: { ...visuals, filterId: 'none' },
+                })
                 setLutMeta(null)
                 onToggleSplitCompare?.(false)
               }}
@@ -288,6 +324,7 @@ export function ColorStudioPanel({
         {(
           [
             ['looks', 'Looks'],
+            ['filters', 'Filters'],
             ['hsl', 'HSL'],
             ['wheels', 'Wheels'],
             ['scopes', 'Scopes'],
@@ -339,154 +376,263 @@ export function ColorStudioPanel({
             )}
           </div>
 
-          <span className="section-title">Looks</span>
-          <div className="preset-grid-2" role="group" aria-label="Color presets">
+          {hasActiveLook && (
+            <div className="vfx-intensity-bar">
+              <div className="setting">
+                <span>Intensity</span>
+                <Slider
+                  label="LUT strength"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={grade.lutIntensity}
+                  change={(lutIntensity) => updateGrade({ enabled: true, lutIntensity })}
+                />
+                <output>{Math.round(grade.lutIntensity * 100)}%</output>
+              </div>
+            </div>
+          )}
+
+          <span className="section-title">3D LUT Looks</span>
+          <div className="vfx-grid-2" role="group" aria-label="Color presets">
             {COLOR_PRESETS.map((p) => {
               const selected =
-                !grade.customLutId && grade.preset === p.id && (p.id === 'none' ? !grade.enabled : grade.enabled)
+                !grade.customLutId &&
+                grade.preset === p.id &&
+                (p.id === 'none' ? !grade.enabled : grade.enabled)
               return (
-                <button
+                <VisualPreviewCard
                   key={p.id}
-                  type="button"
-                  className={'preset-btn' + (selected ? ' on' : '')}
-                  aria-pressed={selected}
-                  onClick={() => pickPreset(p.id)}
-                >
-                  <strong>{p.name}</strong>
-                </button>
+                  label={p.name}
+                  sublabel={p.tag}
+                  thumbnailUrl={snap.frameUrl}
+                  active={selected}
+                  bakeSrc={() => bakeColorLookThumbnail(snap.imageData, p.id, snap.frameKey)}
+                  bakeDepsKey={`${snap.frameKey}:${p.id}`}
+                  onSelect={() => pickPreset(p.id)}
+                  onHoverStart={() =>
+                    onPreview?.({
+                      label: p.name,
+                      colorGrade: createColorPreset(p.id),
+                    })
+                  }
+                  onHoverEnd={() => onPreview?.(null)}
+                />
               )
             })}
           </div>
 
-          <span className="section-title">Primary Sliders</span>
-          <div className="setting">
-            <span>Exposure</span>
-            <Slider
-              label="Exposure"
-              min={-1.5}
-              max={1.5}
-              step={0.05}
-              value={grade.exposure}
-              change={(exposure) => updateGrade({ enabled: true, exposure })}
-            />
-            <output>{(grade.exposure > 0 ? '+' : '') + grade.exposure.toFixed(2)}</output>
-          </div>
-          <div className="setting">
-            <span>Contrast</span>
-            <Slider
-              label="Contrast"
-              min={-0.5}
-              max={0.5}
-              step={0.02}
-              value={grade.contrast}
-              change={(contrast) => updateGrade({ enabled: true, contrast })}
-            />
-            <output>{Math.round(grade.contrast * 100)}%</output>
-          </div>
-          <div className="setting">
-            <span>Saturation</span>
-            <Slider
-              label="Saturation"
-              min={-1}
-              max={1}
-              step={0.02}
-              value={grade.saturation}
-              change={(saturation) => updateGrade({ enabled: true, saturation })}
-            />
-            <output>{Math.round(grade.saturation * 100)}%</output>
-          </div>
-          <div className="setting">
-            <span>Temp</span>
-            <Slider
-              label="Temperature"
-              min={-1}
-              max={1}
-              step={0.02}
-              value={grade.temperature}
-              change={(temperature) => updateGrade({ enabled: true, temperature })}
-            />
-            <output>{Math.round(grade.temperature * 100)}</output>
-          </div>
-          <div className="setting">
-            <span>Tint</span>
-            <Slider
-              label="Tint"
-              min={-1}
-              max={1}
-              step={0.02}
-              value={grade.tint ?? 0}
-              change={(tint) => updateGrade({ enabled: true, tint })}
-            />
-            <output>{Math.round((grade.tint ?? 0) * 100)}</output>
+          <InspectorAccordion title="Primary Adjustments" defaultOpen>
+            <div className="setting">
+              <span>Exposure</span>
+              <Slider
+                label="Exposure"
+                min={-1.5}
+                max={1.5}
+                step={0.05}
+                value={grade.exposure}
+                change={(exposure) => updateGrade({ enabled: true, exposure })}
+              />
+              <output>{(grade.exposure > 0 ? '+' : '') + grade.exposure.toFixed(2)}</output>
+            </div>
+            <div className="setting">
+              <span>Contrast</span>
+              <Slider
+                label="Contrast"
+                min={-0.5}
+                max={0.5}
+                step={0.02}
+                value={grade.contrast}
+                change={(contrast) => updateGrade({ enabled: true, contrast })}
+              />
+              <output>{Math.round(grade.contrast * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Saturation</span>
+              <Slider
+                label="Saturation"
+                min={-1}
+                max={1}
+                step={0.02}
+                value={grade.saturation}
+                change={(saturation) => updateGrade({ enabled: true, saturation })}
+              />
+              <output>{Math.round(grade.saturation * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Temp</span>
+              <Slider
+                label="Temperature"
+                min={-1}
+                max={1}
+                step={0.02}
+                value={grade.temperature}
+                change={(temperature) => updateGrade({ enabled: true, temperature })}
+              />
+              <output>{Math.round(grade.temperature * 100)}</output>
+            </div>
+            <div className="setting">
+              <span>Tint</span>
+              <Slider
+                label="Tint"
+                min={-1}
+                max={1}
+                step={0.02}
+                value={grade.tint ?? 0}
+                change={(tint) => updateGrade({ enabled: true, tint })}
+              />
+              <output>{Math.round((grade.tint ?? 0) * 100)}</output>
+            </div>
+          </InspectorAccordion>
+
+          <InspectorAccordion title="Analog Film & Texture" defaultOpen={false}>
+            <div className="setting">
+              <span>LUT Strength</span>
+              <Slider
+                label="LUT strength"
+                min={0}
+                max={1}
+                step={0.01}
+                value={grade.lutIntensity}
+                change={(lutIntensity) => updateGrade({ enabled: true, lutIntensity })}
+              />
+              <output>{Math.round(grade.lutIntensity * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Halation</span>
+              <Slider
+                label="Halation"
+                min={0}
+                max={1}
+                step={0.01}
+                value={grade.halation}
+                change={(halation) => updateGrade({ enabled: true, halation })}
+              />
+              <output>{Math.round(grade.halation * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Bloom</span>
+              <Slider
+                label="Bloom"
+                min={0}
+                max={1}
+                step={0.01}
+                value={grade.bloom}
+                change={(bloom) => updateGrade({ enabled: true, bloom })}
+              />
+              <output>{Math.round(grade.bloom * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Grain</span>
+              <Slider
+                label="Grain"
+                min={0}
+                max={1}
+                step={0.01}
+                value={grade.grain}
+                change={(grain) => updateGrade({ enabled: true, grain })}
+              />
+              <output>{Math.round(grade.grain * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Vignette</span>
+              <Slider
+                label="Vignette"
+                min={0}
+                max={1}
+                step={0.01}
+                value={grade.vignette}
+                change={(vignette) => updateGrade({ enabled: true, vignette })}
+              />
+              <output>{Math.round(grade.vignette * 100)}%</output>
+            </div>
+          </InspectorAccordion>
+        </section>
+      )}
+
+      {tab === 'filters' && (
+        <section className="panel-section" aria-label="Color Filters">
+          <div className="ed-chip-row">
+            {FILTER_CATS.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={'mini' + (filterCat === cat ? ' on' : '')}
+                onClick={() => setFilterCat(cat)}
+              >
+                {cat}
+              </button>
+            ))}
           </div>
 
-          <span className="section-title">Analog Film &amp; LUT</span>
-          <div className="setting">
-            <span>LUT Strength</span>
-            <Slider
-              label="LUT strength"
-              min={0}
-              max={1}
-              step={0.01}
-              value={grade.lutIntensity}
-              change={(lutIntensity) => updateGrade({ enabled: true, lutIntensity })}
-            />
-            <output>{Math.round(grade.lutIntensity * 100)}%</output>
-          </div>
-          <div className="setting">
-            <span>Halation</span>
-            <Slider
-              label="Halation"
-              min={0}
-              max={1}
-              step={0.01}
-              value={grade.halation}
-              change={(halation) => updateGrade({ enabled: true, halation })}
-            />
-            <output>{Math.round(grade.halation * 100)}%</output>
-          </div>
-          <div className="setting">
-            <span>Bloom</span>
-            <Slider
-              label="Bloom"
-              min={0}
-              max={1}
-              step={0.01}
-              value={grade.bloom}
-              change={(bloom) => updateGrade({ enabled: true, bloom })}
-            />
-            <output>{Math.round(grade.bloom * 100)}%</output>
-          </div>
-          <div className="setting">
-            <span>Grain</span>
-            <Slider
-              label="Grain"
-              min={0}
-              max={1}
-              step={0.01}
-              value={grade.grain}
-              change={(grain) => updateGrade({ enabled: true, grain })}
-            />
-            <output>{Math.round(grade.grain * 100)}%</output>
-          </div>
-          <div className="setting">
-            <span>Vignette</span>
-            <Slider
-              label="Vignette"
-              min={0}
-              max={1}
-              step={0.01}
-              value={grade.vignette}
-              change={(vignette) => updateGrade({ enabled: true, vignette })}
-            />
-            <output>{Math.round(grade.vignette * 100)}%</output>
+          {visuals.filterId !== 'none' && (
+            <div className="vfx-intensity-bar">
+              <div className="setting">
+                <span>Intensity</span>
+                <Slider
+                  label="Filter strength"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={visuals.filterStrength}
+                  change={(filterStrength) =>
+                    set({ visuals: { ...visuals, filterStrength } })
+                  }
+                />
+                <output>{Math.round(visuals.filterStrength * 100)}%</output>
+              </div>
+            </div>
+          )}
+
+          <div className="vfx-grid-2" role="group" aria-label="Color filters">
+            {visibleFilters.map((f) => {
+              const animKind =
+                f.category === 'Glitch'
+                  ? 'glitch'
+                  : f.id === 'vhs-94' || f.id === 'crt-phosphor'
+                    ? 'vhs'
+                    : f.category === 'Retro'
+                      ? 'retro'
+                      : 'none'
+              return (
+                <VisualPreviewCard
+                  key={f.id}
+                  label={f.name}
+                  sublabel={f.id === 'none' ? undefined : f.category}
+                  thumbnailUrl={snap.frameUrl}
+                  active={visuals.filterId === f.id}
+                  filterCss={getFilterCss(f.id, 0.88)}
+                  animatedKind={animKind}
+                  bakeSrc={
+                    f.id === 'none'
+                      ? undefined
+                      : () => bakeFilterThumbnail(snap.imageData, f.id, snap.frameKey)
+                  }
+                  bakeDepsKey={`${snap.frameKey}:flt:${f.id}`}
+                  onSelect={() => {
+                    onPreview?.(null)
+                    set({ visuals: { ...visuals, filterId: f.id } })
+                  }}
+                  onHoverStart={() =>
+                    onPreview?.({
+                      label: f.name,
+                      visuals: {
+                        filterId: f.id,
+                        filterStrength: visuals.filterStrength || 0.75,
+                      },
+                    })
+                  }
+                  onHoverEnd={() => onPreview?.(null)}
+                />
+              )
+            })}
           </div>
         </section>
       )}
 
       {tab === 'hsl' && (
         <section className="panel-section">
-          <span className="section-title">HSL Sliders</span>
+          <span className="section-title">8-Band HSL Secondary</span>
           <div className="ed-hsl-dots">
             {HSL_BANDS.map((band) => (
               <button
@@ -535,20 +681,6 @@ export function ColorStudioPanel({
               change={(l) => updateHsl({ l })}
             />
             <output>{Math.round(hslBand.l * 100)}%</output>
-          </div>
-
-          <span className="section-title">Filters</span>
-          <div className="preset-grid-2">
-            {FILTERS_41.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={'preset-btn' + (visuals.filterId === f.id ? ' on' : '')}
-                onClick={() => set({ visuals: { ...visuals, filterId: f.id } })}
-              >
-                <strong>{f.name}</strong>
-              </button>
-            ))}
           </div>
         </section>
       )}

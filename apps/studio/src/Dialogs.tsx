@@ -1,18 +1,15 @@
 import { captureTarget } from '../../../packages/storage/capture'
-import { YouTube } from './YouTube'
-import { youtubePage } from '../../../packages/shared/youtube'
-import { sitePattern } from '../../extension/detect'
 import { useState, useRef, useEffect } from 'react'
 import {
   ArrowCounterClockwise,
   DownloadSimple,
   Export,
-  Link as LinkIcon,
   Monitor,
   Stop,
   Trash,
   UploadSimple,
   VideoCamera,
+  Warning,
 } from '@phosphor-icons/react'
 import {
   basename,
@@ -20,13 +17,13 @@ import {
   dimensions,
   readEdit,
   time,
-  validMediaUrl,
   type Format,
   type Render,
 } from '../../../packages/shared/model'
 import {
   EXPORT_PRESETS,
   estimateOutputBytes,
+  evaluateLocalExportRisk,
   probeEncoderSupport,
   recommendedBitrateMbps,
   type EncoderProbeResult,
@@ -35,7 +32,8 @@ import {
 } from '../../../packages/media-core/capabilities'
 import { download, read, type Job } from '../../../packages/storage'
 import { Icon, Modal, Select, Slider, type Controls } from './common'
-import { extension, type ExportSettings } from './useMedia'
+import { sanitizeEditForExport } from './lib/api-keys/store'
+import type { ExportSettings } from './useMedia'
 import licensesManifest from '../../../packages/assets/manifests/licenses.json'
 
 const CLEAN_EXPORT_LABELS: Record<string, { name: string; meta: string }> = {
@@ -100,6 +98,21 @@ export function ExportDialog({
   const duration = ranges.reduce((a, b) => a + b.end - b.start, 0)
   const estBytes =
     !audio && !copy ? estimateOutputBytes(duration, activeMbps, !e.muted && info.audio) : 0
+  const exportRisk = evaluateLocalExportRisk({
+    width: size.w,
+    height: size.h,
+    durationSec: duration,
+    deviceMemoryGb:
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+        : undefined,
+    isMobileDevice:
+      typeof navigator !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (typeof window !== 'undefined' && window.innerWidth <= 768)),
+    isAudioOnly: audio,
+    isStreamCopy: copy,
+  })
 
   useEffect(() => {
     if (audio || copy) {
@@ -411,6 +424,13 @@ export function ExportDialog({
             </>
           )}
 
+          {exportRisk.warning && (
+            <div className="export-risk-banner" role="note">
+              <Warning size={16} weight="bold" />
+              <span>{exportRisk.warning}</span>
+            </div>
+          )}
+
           <div className="row summary">
             <span>{ranges.length === 1 ? '1 file' : `${ranges.length} files`}</span>
             <b>{time(duration)}</b>
@@ -445,99 +465,25 @@ export function ExportDialog({
 
 export function ImportDialog({
   c,
-  submit,
   pick,
   record,
 }: {
   c: Controls
-  submit: (url: string) => void
   pick: () => void
   record: () => void
 }) {
-  const [showYT, yt] = useState(extension && location.hash === '#youtube')
-  const [url, change] = useState(''),
-    [err, error] = useState('')
-  const youtube = youtubePage(url.trim())
-  useEffect(() => {
-    if (extension && location.hash === '#youtube') history.replaceState(null, '', location.pathname)
-  }, [])
   return (
-    <Modal title="Import" close={() => c.modal(null)}>
-      <div className="tabs">
-        <button
-          type="button"
-          aria-pressed={!showYT}
-          className={showYT ? '' : 'on'}
-          onClick={() => {
-            yt(false)
-            error('')
-          }}
-        >
-          Files &amp; links
+    <Modal title="Open local media" close={() => c.modal(null)}>
+      <button type="button" aria-label="Choose video files" onClick={pick} className="dropzone local-dropzone">
+        <UploadSimple size={22} weight="bold" />
+        <strong>Drop a video file or click to open</strong>
+        <small>100% local — your video never leaves your device.</small>
+      </button>
+      {typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
+        <button type="button" className="wide secondary" onClick={record}>
+          <Monitor size={15} weight="bold" />
+          Record screen
         </button>
-        <button
-          type="button"
-          aria-pressed={showYT}
-          className={showYT ? 'on' : ''}
-          onClick={() => {
-            yt(true)
-            error('')
-          }}
-        >
-          YouTube
-        </button>
-      </div>
-      {showYT ? (
-        <YouTube page={youtube} pick={pick} />
-      ) : (
-        <>
-          <button type="button" aria-label="Choose video files" onClick={pick} className="dropzone">
-            <UploadSimple size={20} weight="regular" />
-            <strong>Choose video files</strong>
-          </button>
-          <div>
-            <label>Media link</label>
-            <form
-              className="row"
-              onSubmit={async (ev) => {
-                ev.preventDefault()
-                try {
-                  if (youtube) {
-                    yt(true)
-                    error('')
-                    return
-                  }
-                  const href = validMediaUrl(url.trim())
-                  if (extension && !(await chrome.permissions.request({ origins: [sitePattern(href)] })))
-                    throw Error('Permission needed for this host.')
-                  submit(href)
-                } catch (e) {
-                  error(e instanceof Error ? e.message : 'Check link.')
-                }
-              }}
-            >
-              <input
-                aria-label="Media URL"
-                type="url"
-                required
-                placeholder="https://…"
-                value={url}
-                onChange={(ev) => change(ev.target.value)}
-              />
-              <button type="submit" className="secondary">
-                <LinkIcon size={15} weight="regular" />
-                Open
-              </button>
-            </form>
-          </div>
-          {err && <small role="alert">{err}</small>}
-          {typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
-            <button type="button" className="wide secondary" onClick={record}>
-              <Monitor size={15} weight="regular" />
-              Record screen
-            </button>
-          )}
-        </>
       )}
     </Modal>
   )
@@ -688,7 +634,7 @@ export function CommandMenu({ c }: { c: Controls }) {
               className="secondary wide"
               onClick={() =>
                 download(
-                  new Blob([JSON.stringify(c.e, null, 2)], { type: 'application/json' }),
+                  new Blob([JSON.stringify(sanitizeEditForExport(c.e), null, 2)], { type: 'application/json' }),
                   basename(c.asset.name) + '.flash.json',
                 )
               }
@@ -732,7 +678,7 @@ export function CommandMenu({ c }: { c: Controls }) {
               'Loop / Mute': 'L / M',
               'Undo / Redo': '⌘Z / ⇧⌘Z',
               'Import / Export': '⌘I / ⌘E',
-              'AI Director': '⌘K',
+              'Shortcuts': '⌘K',
             }).map(([label, key]) => (
               <div className="row shortcut" key={label}>
                 <span>{label}</span>

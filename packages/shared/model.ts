@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export type Range = { start: number; end: number }
-export type Word = Range & { text: string }
+export type Word = Range & { text: string; behindSubject?: boolean }
 export type Clip = Range & { id: string; name: string; reason?: string; score?: number }
 export type Info = {
   duration: number
@@ -51,12 +51,17 @@ export type KineticStyle = {
   customFontName?: string
   customFontLabel?: string
 }
+export type OcclusionMode = 'none' | 'behind-subject' | 'auto-hero-behind'
 export type MotionPresetOverrides = {
   layoutEngine?: string
   activeWordShader?: string
+  typographyPairId?: string
   surfaceMaterial?: string
+  paletteId?: string
   accentColor?: string
   textColor?: string
+  occlusionMode?: OcclusionMode
+  vocalEcho?: boolean
 }
 export type SpeedRampPresetId = 'none' | 'montage' | 'hero-slowmo' | 'bullet-time' | 'flash-whip' | 'custom'
 export type SpeedRampPoint = {
@@ -282,6 +287,124 @@ export type CaptionExtras = {
   deletedWordIndices: number[]
 }
 
+export type AspectSafeZone = 'none' | 'tiktok' | 'reels' | 'shorts'
+
+export type SerializedSocialComment = {
+  id: string
+  avatarStorageId?: string | null
+  handle: string
+  timeAgo: string
+  text: string
+  likes: string
+  repliesCount?: string
+}
+
+export type SerializedSocialOverlayClip = {
+  id: string
+  templateId: string
+  startTime: number
+  duration: number
+  x: number
+  y: number
+  scale: number
+  rotation: number
+  opacity: number
+  props: {
+    avatarStorageId?: string | null
+    displayName: string
+    handle: string
+    subtext: string
+    verified: boolean
+    postsCount: string
+    followersCount: string
+    followingCount: string
+    headline: string
+    bioText: string
+    gridThumbnailStorageIds?: (string | null)[]
+    buttonIdleText: string
+    buttonActiveText: string
+    showBell: boolean
+    showCursorClick: boolean
+    clickAtRatio: number
+    comments: SerializedSocialComment[]
+    highlightPhrase: string
+    highlightColor: string
+    typingSpeed: number
+    startCount: number
+    endCount: number
+    counterLabel: string
+    confettiColors: string[]
+    theme: 'dark' | 'light'
+    accentColor: string
+    backgroundColor: string
+    textColor: string
+    fontFamily: string
+    borderRadius: number
+    scaleShadow: boolean
+  }
+}
+
+export type SerializedMultiTrackAudio = {
+  tracks: {
+    id: string
+    name: string
+    role: 'video-extracted' | 'voice' | 'music' | 'sfx'
+    volume: number
+    muted: boolean
+    solo: boolean
+    locked: boolean
+    autoDuckTarget: boolean
+    order: number
+  }[]
+  clips: {
+    id: string
+    trackId: string
+    assetId: string
+    startTime: number
+    duration: number
+    sourceOffset: number
+    playbackRate: number
+    volume: number
+    pan: number
+    fadeInSec: number
+    fadeOutSec: number
+    fadeCurve: 'linear' | 'equal-power'
+    muted: boolean
+    dsp: {
+      preset: 'flat' | 'podcast-pro' | 'broadcast-warmth' | 'crisp-narration' | 'radio-lofi'
+      highPassHz: number
+      presenceDb: number
+      deEssDb: number
+      compressorEnabled: boolean
+      compressorThresholdDb: number
+      compressorRatio: number
+      normalizeLufs: -14 | -16 | null
+      computedNormalizeGain: number
+      radioLowPassHz?: number
+    }
+  }[]
+  assets: {
+    id: string
+    name: string
+    mimeType: string
+    duration: number
+    sampleRate: number
+    channels: number
+    storageKey: string
+    integratedLufs?: number
+    beatTimestamps?: number[]
+    sourceVideoClipId?: string
+  }[]
+  duckingConfig?: {
+    enabled: boolean
+    duckAmountDb: number
+    attackMs: number
+    releaseMs: number
+    holdMs: number
+    thresholdDb: number
+  }
+}
+
 export type Edit = {
   layer?: Layer
   range: Range
@@ -311,6 +434,9 @@ export type Edit = {
   visuals?: VisualEffects
   audioFx?: AudioStudioFx
   captionExtras?: CaptionExtras
+  safeZone?: AspectSafeZone
+  socialOverlays?: SerializedSocialOverlayClip[]
+  multiTrackAudio?: SerializedMultiTrackAudio
 }
 export type Project = { revision?: string; asset: Asset; edit: Edit; modified: number }
 export type Format = 'MP4' | 'WebM' | 'WebMAlpha' | 'Copy' | 'M4A' | 'WAV'
@@ -394,20 +520,6 @@ export function place(info: Info, frame: Framing, t: number, w: number, h: numbe
   const x = auto && dw > w ? clamp((fx * dw - w / 2) / (dw - w), 0, 1) : auto ? 0.5 : frame.x
   return { x: (w - dw) * x, y: (h - dh) * (auto ? 0.5 : frame.y), dw, dh }
 }
-export function validMediaUrl(value: string) {
-  const u = new URL(value)
-  if (!/^https?:$/.test(u.protocol) || u.password || u.username)
-    throw Error('Use a direct HTTP or HTTPS media URL.')
-  if (
-    /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/i.test(
-      u.hostname.replace(/\.+$/, ''),
-    )
-  )
-    throw Error('This platform does not allow downloading here. Import an authorized local copy.')
-  if (/\.mpd$/i.test(u.pathname))
-    throw Error('DASH manifests are unsupported. Try an authorized direct file.')
-  return u.href
-}
 const r = { start: z.number().nonnegative(), end: z.number().positive() }
 const unit = z.number().min(0).max(1)
 export const projectSchema = z.object({
@@ -439,7 +551,7 @@ export const projectSchema = z.object({
     y: z.number().min(0).max(1),
     zoom: z.number().min(1).max(4),
   }),
-  words: z.array(z.object({ ...r, text: z.string() })),
+  words: z.array(z.object({ ...r, text: z.string(), behindSubject: z.boolean().optional() })),
   phraseLength: z.number().int().min(1).max(8).optional(),
   style: z.number().int().min(0).max(71),
   size: z.number().min(0.4).max(3),
@@ -462,9 +574,13 @@ export const projectSchema = z.object({
     .object({
       layoutEngine: z.string().max(64).optional(),
       activeWordShader: z.string().max(64).optional(),
+      typographyPairId: z.string().max(64).optional(),
       surfaceMaterial: z.string().max(64).optional(),
+      paletteId: z.string().max(64).optional(),
       accentColor: z.string().max(32).optional(),
       textColor: z.string().max(32).optional(),
+      occlusionMode: z.enum(['none', 'behind-subject', 'auto-hero-behind']).optional(),
+      vocalEcho: z.boolean().optional(),
     })
     .optional(),
   kinetic: z
@@ -571,6 +687,9 @@ export const projectSchema = z.object({
   visuals: z.any().optional(),
   audioFx: z.any().optional(),
   captionExtras: z.any().optional(),
+  safeZone: z.enum(['none', 'tiktok', 'reels', 'shorts']).optional(),
+  socialOverlays: z.array(z.any()).optional(),
+  multiTrackAudio: z.any().optional(),
 })
 export function readEdit(json: string, d: number) {
   const e = projectSchema.parse(JSON.parse(json))

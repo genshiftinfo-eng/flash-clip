@@ -1,17 +1,12 @@
 'use client'
 import { useState } from 'react'
 import {
-  ArrowsLeftRight,
   Diamond,
   Eye,
   EyeSlash,
-  FlipHorizontal,
-  FlipVertical,
   LockSimple,
   LockSimpleOpen,
   Plus,
-  Scissors,
-  Snowflake,
   Stack,
   Trash,
 } from '@phosphor-icons/react'
@@ -22,19 +17,10 @@ import {
   detectSceneCuts,
   easeProgress,
 } from '../../../packages/media-core/sceneTools'
-import type { ClipTransform, Keyframe, KeyframeEasing, TimelineTrack } from '../../../packages/shared/model'
+import { DEFAULT_VISUAL_EFFECTS } from '../../../packages/media-core/visualEffects'
+import type { Keyframe, KeyframeEasing, TimelineTrack, VisualEffects } from '../../../packages/shared/model'
+import { InspectorAccordion } from './components/VisualPreviewCard'
 import { Icon, Select, Slider, type Controls } from './common'
-
-const DEFAULT_TRANSFORM: ClipTransform = {
-  rotation: 0,
-  flipH: false,
-  flipV: false,
-  reverse: false,
-  cropTop: 0,
-  cropRight: 0,
-  cropBottom: 0,
-  cropLeft: 0,
-}
 
 export function EditMotionSection({ c }: { c: Controls }) {
   const { e, t, set, seek, toast, asset } = c
@@ -43,12 +29,12 @@ export function EditMotionSection({ c }: { c: Controls }) {
 
   const tracks: TimelineTrack[] = e.tracks?.length ? e.tracks : DEFAULT_TIMELINE_TRACKS
   const keyframes: Keyframe[] = e.keyframes ?? []
-  const tr: ClipTransform = e.transform ?? DEFAULT_TRANSFORM
+  const vis: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
   const [selectedKfId, setSelectedKfId] = useState<string>('')
   const activeKf = keyframes.find((k) => k.id === selectedKfId) ?? keyframes[keyframes.length - 1]
 
-  const patchTransform = (p: Partial<ClipTransform>) => {
-    set({ transform: { ...tr, ...p } })
+  const patchVisuals = (p: Partial<VisualEffects>) => {
+    set({ visuals: { ...vis, ...p } })
   }
 
   const runSceneDetect = async () => {
@@ -125,6 +111,15 @@ export function EditMotionSection({ c }: { c: Controls }) {
     })
   }
 
+  const addTrackKey = () => {
+    const nextPts = [
+      ...vis.motionTrack.points.filter((pt) => Math.abs(pt.t - t) > 0.1),
+      { t: Number(t.toFixed(2)), x: vis.motionTrack.x, y: vis.motionTrack.y },
+    ].sort((a, b) => a.t - b.t)
+    patchVisuals({ motionTrack: { ...vis.motionTrack, enabled: true, points: nextPts } })
+    toast(`Pinned track point at ${t.toFixed(1)}s`)
+  }
+
   // Render smooth Bezier curve SVG preview for the selected keyframe
   const bezierPoints = Array.from({ length: 21 }, (_, i) => {
     const u = i / 20
@@ -134,42 +129,13 @@ export function EditMotionSection({ c }: { c: Controls }) {
 
   return (
     <>
-      <section className="panel-section">
+      <InspectorAccordion
+        title="Keyframes & Bezier Graph"
+        badge={keyframes.length ? `${keyframes.length} pts` : undefined}
+        defaultOpen
+      >
         <div className="row">
-          <span className="section-title">Auto Scene-Cut Detection</span>
-          <Scissors size={14} weight="regular" />
-        </div>
-        <div className="setting">
-          <span>Sensitivity</span>
-          <Slider
-            label="Scene cut sensitivity"
-            min={0.1}
-            max={0.95}
-            step={0.05}
-            value={sensitivity}
-            change={setSensitivity}
-          />
-          <output>{Math.round(sensitivity * 100)}%</output>
-        </div>
-        <div className="trim-fields">
-          <button
-            type="button"
-            className="secondary wide"
-            disabled={detecting}
-            onClick={() => void runSceneDetect()}
-          >
-            {detecting ? 'Scanning...' : 'Detect Scenes'}
-          </button>
-          <button type="button" className="secondary wide" onClick={mergeCompound}>
-            <Stack size={13} weight="regular" />
-            Compound
-          </button>
-        </div>
-      </section>
-
-      <section className="panel-section">
-        <div className="row">
-          <span className="section-title">Keyframes &amp; Bezier Graph</span>
+          <span className="section-title">Playhead @ {t.toFixed(2)}s</span>
           <button type="button" className="mini on" onClick={addKeyframeAtPlayhead}>
             <Diamond size={12} weight="fill" />
             + Keyframe
@@ -280,98 +246,96 @@ export function EditMotionSection({ c }: { c: Controls }) {
             )}
           </>
         )}
-      </section>
+      </InspectorAccordion>
 
-      <section className="panel-section">
-        <span className="section-title">Freeze Frame, Reverse, Rotate &amp; Crop</span>
-        <div className="ed-chip-row">
+      <InspectorAccordion
+        title="Point Motion Tracker"
+        badge={vis.motionTrack.enabled ? `${vis.motionTrack.points.length} pts` : undefined}
+        defaultOpen={vis.motionTrack.enabled}
+      >
+        <div className="setting">
+          <span>Enable Point Tracker</span>
           <button
             type="button"
-            className={'mini' + (tr.freezeAt !== undefined ? ' on' : '')}
-            onClick={() => {
-              if (tr.freezeAt !== undefined) {
-                patchTransform({ freezeAt: undefined })
-                toast('Cleared freeze frame')
-              } else {
-                patchTransform({ freezeAt: Number(t.toFixed(2)), freezeDuration: 2 })
-                toast(`Freeze frame set at ${t.toFixed(2)}s (2s hold)`)
-              }
-            }}
+            role="switch"
+            aria-checked={vis.motionTrack.enabled}
+            className={'switch ' + (vis.motionTrack.enabled ? 'enabled' : '')}
+            onClick={() => patchVisuals({ motionTrack: { ...vis.motionTrack, enabled: !vis.motionTrack.enabled } })}
           >
-            <Snowflake size={12} weight="regular" />
-            Freeze
-          </button>
-          <button
-            type="button"
-            className={'mini' + (tr.reverse ? ' on' : '')}
-            onClick={() => {
-              patchTransform({ reverse: !tr.reverse })
-              toast(!tr.reverse ? 'Reverse playback enabled' : 'Normal playback direction')
-            }}
-          >
-            <ArrowsLeftRight size={12} weight="regular" />
-            Reverse
-          </button>
-          <button
-            type="button"
-            className={'mini' + (tr.flipH ? ' on' : '')}
-            onClick={() => patchTransform({ flipH: !tr.flipH })}
-          >
-            <FlipHorizontal size={12} weight="regular" />
-            Flip H
-          </button>
-          <button
-            type="button"
-            className={'mini' + (tr.flipV ? ' on' : '')}
-            onClick={() => patchTransform({ flipV: !tr.flipV })}
-          >
-            <FlipVertical size={12} weight="regular" />
-            Flip V
+            <i />
           </button>
         </div>
+        {vis.motionTrack.enabled && (
+          <>
+            <div>
+              <label>Pinned Callout Label</label>
+              <input
+                value={vis.motionTrack.label}
+                onChange={(ev) => patchVisuals({ motionTrack: { ...vis.motionTrack, label: ev.target.value } })}
+              />
+            </div>
+            <div className="setting">
+              <span>Target X</span>
+              <Slider
+                label="Tracker X"
+                min={0.05}
+                max={0.95}
+                step={0.01}
+                value={vis.motionTrack.x}
+                change={(x) => patchVisuals({ motionTrack: { ...vis.motionTrack, x } })}
+              />
+              <output>{Math.round(vis.motionTrack.x * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Target Y</span>
+              <Slider
+                label="Tracker Y"
+                min={0.05}
+                max={0.95}
+                step={0.01}
+                value={vis.motionTrack.y}
+                change={(y) => patchVisuals({ motionTrack: { ...vis.motionTrack, y } })}
+              />
+              <output>{Math.round(vis.motionTrack.y * 100)}%</output>
+            </div>
+            <button type="button" className="wide secondary" onClick={addTrackKey}>
+              <Plus size={14} weight="regular" />
+              Pin Track Point at {t.toFixed(1)}s ({vis.motionTrack.points.length} pts)
+            </button>
+          </>
+        )}
+      </InspectorAccordion>
 
+      <InspectorAccordion title="Scene Detection & Compound" defaultOpen={false}>
         <div className="setting">
-          <span>Rotate</span>
+          <span>Sensitivity</span>
           <Slider
-            label="Clip rotation"
-            min={-180}
-            max={180}
-            step={1}
-            value={tr.rotation}
-            change={(rotation) => patchTransform({ rotation })}
+            label="Scene cut sensitivity"
+            min={0.1}
+            max={0.95}
+            step={0.05}
+            value={sensitivity}
+            change={setSensitivity}
           />
-          <output>{tr.rotation}°</output>
+          <output>{Math.round(sensitivity * 100)}%</output>
         </div>
-        <div className="setting">
-          <span>Crop V</span>
-          <Slider
-            label="Crop top/bottom"
-            min={0}
-            max={35}
-            step={1}
-            value={tr.cropTop}
-            change={(v) => patchTransform({ cropTop: v, cropBottom: v })}
-          />
-          <output>{tr.cropTop}%</output>
+        <div className="trim-fields">
+          <button
+            type="button"
+            className="secondary wide"
+            disabled={detecting}
+            onClick={() => void runSceneDetect()}
+          >
+            {detecting ? 'Scanning...' : 'Detect Scenes'}
+          </button>
+          <button type="button" className="secondary wide" onClick={mergeCompound}>
+            <Stack size={13} weight="regular" />
+            Compound
+          </button>
         </div>
-        <div className="setting">
-          <span>Crop H</span>
-          <Slider
-            label="Crop left/right"
-            min={0}
-            max={35}
-            step={1}
-            value={tr.cropLeft}
-            change={(v) => patchTransform({ cropLeft: v, cropRight: v })}
-          />
-          <output>{tr.cropLeft}%</output>
-        </div>
-      </section>
+      </InspectorAccordion>
 
-      <section className="panel-section">
-        <div className="row">
-          <span className="section-title">Multi-Track (V1–V16 / A1–A16)</span>
-        </div>
+      <InspectorAccordion title="Multi-Track Layers" badge={`${tracks.length}`} defaultOpen={false}>
         <div className="ed-chip-row">
           <button type="button" className="mini" onClick={() => addTrackKind('video')}>
             <Plus size={11} /> V Track
@@ -397,7 +361,7 @@ export function EditMotionSection({ c }: { c: Controls }) {
             </div>
           ))}
         </div>
-      </section>
+      </InspectorAccordion>
     </>
   )
 }

@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { MagnifyingGlass, Star } from '@phosphor-icons/react'
+import { BookmarkSimple, MagnifyingGlass } from '@phosphor-icons/react'
 import { presets } from '../../../../packages/caption-engine'
 import { SiteFooter, SiteHeader } from '../components/SiteChrome'
 import { TemplateTile } from '../components/TemplateTile'
@@ -114,7 +114,7 @@ export function TemplatesView() {
                   onClick={() => setFilter(item)}
                 >
                   {item === 'Favorites' && (
-                    <Star size={14} weight={active ? 'fill' : 'regular'} />
+                    <BookmarkSimple size={14} weight={active ? 'fill' : 'bold'} />
                   )}
                   <span>{item}</span>
                 </button>
@@ -127,7 +127,7 @@ export function TemplatesView() {
           <div className="ql-empty-state">
             <p>
               {filter === 'Favorites'
-                ? 'No favorite templates yet. Star any style to save it here.'
+                ? 'No favorite templates yet. Save any style to pin it here.'
                 : 'No templates match that search.'}
             </p>
             <button

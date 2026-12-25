@@ -1,12 +1,22 @@
 import { StyleGallery } from './StyleGallery'
 import { KineticPanel } from './KineticPanel'
 import { localHighlights } from '../../../packages/ai/local'
-import { useState, useRef } from 'react'
-import { CaretRight, Check, Lightning, Plus, Trash, UploadSimple, Waveform } from '@phosphor-icons/react'
+import { useMemo, useState, useRef, useSyncExternalStore, type RefObject } from 'react'
+import {
+  CaretRight,
+  Check,
+  GearSix,
+  Lightning,
+  Plus,
+  Trash,
+  UploadSimple,
+  Waveform,
+} from '@phosphor-icons/react'
 import {
   active,
   asSubtitle,
   exportSubtitlesUniversal,
+  getCachedEnrichedTranscript,
   parseSubtitlesUniversal,
   phrase,
   subtitles,
@@ -14,105 +24,23 @@ import {
   type SubtitleExportFormat,
 } from '../../../packages/caption-engine'
 import {
-  analyze,
-  align,
   languages,
-  makeProvider,
-  reasoning,
   romanize,
-  speech,
-  transcribe,
-  type Provider,
 } from '../../../packages/ai/providers'
-import { basename, clamp, type Word } from '../../../packages/shared/model'
+import { basename, clamp, time, type Word } from '../../../packages/shared/model'
 import { download } from '../../../packages/storage'
-import { Clock, Icon, Select, type Controls } from './common'
+import { Clock, Icon, Select, type Controls, type StagePreviewOverride } from './common'
 import type { Work } from './useMedia'
+import { apiKeyStore, formatFriendlyModelLabel } from './lib/api-keys/store'
+import { analyzeHighlightsWithFailover, transcribeWithFailover } from './lib/api-keys/router'
+import { PLATFORM_META } from './lib/api-keys/types'
+import { transcriptionProgressStore } from './lib/transcriptionProgress'
+import type { ProgressDetail } from '../../../packages/media-core/client'
 
-function ProviderFields({
-  p,
-  list,
-  update,
-}: {
-  p: Provider
-  list: Record<string, string>
-  update: (v: Provider) => void
-}) {
-  const local = p.name === 'Local Whisper',
-    groq = p.name === 'Groq',
-    azure = p.name === 'Azure Speech'
-  const localModels: Record<string, string> = {
-    'Xenova/whisper-tiny': 'Fast (On-device)',
-    'Xenova/whisper-base': 'Balanced (On-device)',
-    'Xenova/whisper-small': 'Accurate (On-device)',
-  }
-  const groqModels: Record<string, string> = {
-    'whisper-large-v3-turbo': 'Groq Whisper (Instant)',
-    'whisper-large-v3': 'Groq Whisper Large',
-  }
-  return (
-    <div className="panel-section">
-      <div>
-        <label>Provider</label>
-        <Select
-          label="Provider"
-          value={p.name}
-          options={Object.keys(list)}
-          change={(name) => update(makeProvider(name, list))}
-        />
-      </div>
-      {!azure && (
-        <div>
-          <label>Model</label>
-          {local ? (
-            <Select
-              label="Whisper model"
-              value={p.model}
-              options={localModels}
-              change={(model) => update({ ...p, model })}
-            />
-          ) : groq && p.model in groqModels ? (
-            <Select
-              label="Whisper model"
-              value={p.model}
-              options={groqModels}
-              change={(model) => update({ ...p, model })}
-            />
-          ) : (
-            <input
-              aria-label="Model"
-              value={p.model}
-              onChange={(ev) => update({ ...p, model: ev.target.value })}
-            />
-          )}
-        </div>
-      )}
-      {(azure || p.name.startsWith('Custom') || p.name === 'Ollama') && (
-        <div>
-          <label>{azure ? 'Region' : 'Endpoint'}</label>
-          <input
-            aria-label="Endpoint"
-            placeholder={azure ? 'eastus' : 'https://example.com/v1'}
-            value={p.endpoint}
-            onChange={(ev) => update({ ...p, endpoint: ev.target.value, key: '' })}
-          />
-        </div>
-      )}
-      {!local && (
-        <div>
-          <label>API key</label>
-          <input
-            aria-label="API key"
-            type="password"
-            autoComplete="off"
-            placeholder="Key"
-            value={p.key}
-            onChange={(ev) => update({ ...p, key: ev.target.value })}
-          />
-        </div>
-      )}
-    </div>
-  )
+const LOCAL_WHISPER_MODELS: Record<string, string> = {
+  'Xenova/whisper-tiny': 'On-Device Fast (Private, Free)',
+  'Xenova/whisper-base': 'On-Device Balanced (Private, Free)',
+  'Xenova/whisper-small': 'On-Device Accurate (Private, Free)',
 }
 
 type Props = {
@@ -121,9 +49,11 @@ type Props = {
   file: () => Promise<Blob>
   initialTab?: string
   onDone?: () => void
+  videoRef?: RefObject<HTMLVideoElement | null>
+  onPreview?: (preview: StagePreviewOverride) => void
 }
 
-export function Captions({ c, work, file, initialTab }: Props) {
+export function Captions({ c, file, initialTab, videoRef, onPreview }: Props) {
   const { e, set, t, asset, seek } = c
   const [tab, choose] = useState(
       initialTab ||
@@ -137,9 +67,34 @@ export function Captions({ c, work, file, initialTab }: Props) {
     ),
     [text, write] = useState(''),
     [index, edit] = useState(-1)
-  const [p, update] = useState(makeProvider('Local Whisper', speech))
+  const [localModel, setLocalModel] = useState('Xenova/whisper-tiny')
+  const apiSnap = useSyncExternalStore(
+    apiKeyStore.subscribe,
+    apiKeyStore.getSnapshot,
+    apiKeyStore.getSnapshot,
+  )
+  const transcriptionState = useSyncExternalStore(
+    transcriptionProgressStore.subscribe,
+    transcriptionProgressStore.getSnapshot,
+    transcriptionProgressStore.getSnapshot,
+  )
+  const captionCandidates = apiKeyStore.getCandidatePlatforms('captions')
+  const activeCaptionPlatform = apiSnap.byokEnabled ? (captionCandidates[0] ?? null) : null
   const input = useRef<HTMLInputElement>(null)
   const words = e.words
+
+  const enriched = useMemo(
+    () => getCachedEnrichedTranscript(words, clamp(e.phraseLength ?? 4, 2, 5), e.range),
+    [words, e.phraseLength, e.range],
+  )
+  const heroWordCount = useMemo(
+    () => enriched.words.filter((w) => w.tier === 3).length,
+    [enriched.words],
+  )
+  const stretchWordCount = useMemo(
+    () => enriched.words.filter((w) => w.isVocalStretch).length,
+    [enriched.words],
+  )
 
   const useWords = (nextWords: Word[]) => {
     if (!nextWords.length) return
@@ -148,6 +103,32 @@ export function Captions({ c, work, file, initialTab }: Props) {
     set({ words: nextWords, captions: true })
     choose('Words')
     seek(nextWords[0].start)
+  }
+
+  const seedSampleTranscript = () => {
+    const start = e.range.start
+    const span = Math.max(2.6, Math.min(6.4, e.range.end - start))
+    const scale = span / 4.2
+    const raw: [string, number, number][] = [
+      ['Build', 0.0, 0.36],
+      ['the', 0.36, 0.52],
+      ['FUTURE', 0.52, 1.24],
+      ['for', 1.24, 1.4],
+      ['$10M.', 1.4, 1.98],
+      ['Every', 2.34, 2.72],
+      ['single', 2.72, 3.06],
+      ['FRAME', 3.06, 3.68],
+      ['hits', 3.68, 3.94],
+      ['hard.', 3.94, 4.2],
+    ]
+    const seeded = raw
+      .map(([wText, s, en]) => ({
+        text: wText,
+        start: start + s * scale,
+        end: Math.min(e.range.end, start + en * scale),
+      }))
+      .filter((w) => w.end > w.start + 0.04)
+    useWords(seeded)
   }
 
   const replace = (word: Partial<Word>) => {
@@ -166,10 +147,76 @@ export function Captions({ c, work, file, initialTab }: Props) {
   const activeIndex = active(words, t)
   const [start, from] = useState<number | null>(null)
 
+  const runNonBlockingTranscribe = async () => {
+    if (transcriptionState.active) return
+    const jobId = 'tx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7)
+    const controller = new AbortController()
+    const defaultSublabel = activeCaptionPlatform
+      ? `${PLATFORM_META[activeCaptionPlatform].shortName} · Cloud`
+      : 'On-device · Private'
+
+    transcriptionProgressStore.start(
+      jobId,
+      () => {
+        controller.abort()
+      },
+      defaultSublabel,
+    )
+
+    try {
+      const blob = await file()
+      const res = await transcribeWithFailover(
+        blob,
+        asset,
+        e.language,
+        controller.signal,
+        (status: string, fraction?: number, detail?: ProgressDetail) => {
+          const inferredPhase =
+            detail?.phase ??
+            (/final/i.test(status)
+              ? 'finalize'
+              : /transcrib/i.test(status)
+                ? 'transcribe'
+                : /load|setup|engine|model/i.test(status)
+                  ? 'setup'
+                  : 'prepare')
+          transcriptionProgressStore.update({
+            jobId,
+            phase: inferredPhase,
+            progress: fraction,
+            fileKey: detail?.fileKey,
+            loadedBytes: detail?.loadedBytes,
+            totalBytes: detail?.totalBytes,
+            label: status,
+            sublabel: detail?.sublabel,
+          })
+        },
+        { localModel },
+      )
+      useWords(res.words)
+      transcriptionProgressStore.complete(jobId)
+      if (res.failover) {
+        c.toast(res.failover.message)
+      }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        transcriptionProgressStore.dismiss()
+        return
+      }
+      const msg = err instanceof Error ? err.message : 'Transcription failed. Please try again.'
+      transcriptionProgressStore.fail(jobId, msg)
+      c.toast(msg)
+    }
+  }
+
   return (
     <>
-      <div className="panel-head">
-        <h2>Captions</h2>
+      <div className="panel-subbar">
+        <span className="panel-subbar-label">Show captions</span>
         <button
           type="button"
           className={'switch ' + (e.captions ? 'enabled' : '')}
@@ -182,12 +229,13 @@ export function Captions({ c, work, file, initialTab }: Props) {
         </button>
       </div>
 
-      <div className="tabs">
-        {['Create', 'Words', 'Kinetic', 'Style'].map((x) => (
+      <div className="ed-subtabs" role="tablist" aria-label="Caption tools">
+        {['Create', 'Words', 'Style', 'Kinetic'].map((x) => (
           <button
             type="button"
-            aria-pressed={x === tab}
-            className={x === tab ? 'on' : ''}
+            role="tab"
+            aria-selected={x === tab}
+            className={'ed-subtab' + (x === tab ? ' on' : '')}
             key={x}
             onClick={() => choose(x)}
           >
@@ -208,20 +256,50 @@ export function Captions({ c, work, file, initialTab }: Props) {
                 change={(language) => set({ language, ...(language === 'ur' ? { style: 55 } : {}) })}
               />
             </div>
-            <ProviderFields p={p} list={speech} update={update} />
+
+            {!activeCaptionPlatform && (
+              <div>
+                <label>Quality</label>
+                <Select
+                  label="On-device transcription quality"
+                  value={localModel}
+                  options={LOCAL_WHISPER_MODELS}
+                  change={setLocalModel}
+                />
+              </div>
+            )}
+
             <button
               type="button"
               className="primary wide"
-              disabled={!asset.info.audio}
-              onClick={() =>
-                work('Transcribing', async (signal, progress) => {
-                  useWords(await transcribe(await file(), asset, p, e.language, signal, progress))
-                })
-              }
+              disabled={!asset.info.audio || transcriptionState.active}
+              onClick={() => {
+                void runNonBlockingTranscribe()
+              }}
             >
-              <Waveform size={15} weight="regular" />
-              Transcribe
+              <Waveform size={16} weight="bold" />
+              {transcriptionState.active ? 'Transcribing…' : 'Transcribe'}
             </button>
+
+            <div className="captions-engine-footnote">
+              <span className="captions-engine-status">
+                {activeCaptionPlatform
+                  ? `Using BYOK (${PLATFORM_META[activeCaptionPlatform].shortName} · ${formatFriendlyModelLabel(
+                      activeCaptionPlatform,
+                      apiSnap.records[activeCaptionPlatform].selectedCaptionModel ||
+                        PLATFORM_META[activeCaptionPlatform].defaultCaptionModel,
+                    )})`
+                  : 'Using On-Device (Private, Free)'}
+              </span>
+              <button
+                type="button"
+                className="captions-byok-link"
+                onClick={() => c.modal('settings')}
+              >
+                <GearSix size={13} weight="bold" />
+                Configure BYOK in Settings
+              </button>
+            </div>
           </div>
 
           <div className="panel-section">
@@ -271,58 +349,73 @@ export function Captions({ c, work, file, initialTab }: Props) {
                 write('')
               }}
             >
-              <Plus size={15} weight="regular" />
+              <Plus size={15} weight="bold" />
               Apply to selection
             </button>
-            {p.name === 'ElevenLabs' && (
-              <button
-                type="button"
-                className="wide secondary"
-                disabled={!text.trim() || !asset.info.audio}
-                onClick={() =>
-                  work('Aligning', async (signal, progress) => {
-                    const r = e.range
-                    const timed = await align(await file(), asset, p, text, r, signal, progress)
-                    useWords(
-                      [...words.filter((w) => w.start >= r.end || w.end <= r.start), ...timed].sort(
-                        (a, b) => a.start - b.start,
-                      ),
-                    )
-                    write('')
-                  })
-                }
-              >
-                Align selection
-              </button>
-            )}
           </div>
         </>
       )}
 
       {tab === 'Words' &&
         (!words.length ? (
-          <div className="empty-state">No words</div>
+          <div className="panel-section">
+            <div className="empty-state">No timed words yet</div>
+            <button type="button" className="secondary wide" onClick={seedSampleTranscript}>
+              <Plus size={14} weight="regular" />
+              Load sample transcript
+            </button>
+          </div>
         ) : (
           <>
             <div className="panel-section">
-              <div className="transcript" dir="auto" lang={e.language === 'ur' ? 'ur' : undefined}>
-                {words.map((w, i) => (
-                  <button
-                    type="button"
-                    key={i}
-                    className={
-                      (activeIndex === i ? 'active ' : '') + (index === i || start === i ? 'marked' : '')
-                    }
-                    onClick={() => {
-                      if (start !== null) {
-                        c.select({ start: words[Math.min(start, i)].start, end: words[Math.max(start, i)].end })
-                        from(null)
-                      } else seek(w.start)
-                      edit(i)
-                    }}
-                  >
-                    {w.text}
-                  </button>
+              <div className="enrich-summary-line">
+                <span>
+                  {enriched.phrases.length} beats · {heroWordCount} hero · {stretchWordCount} stretched
+                </span>
+                <span>{words.length} words</span>
+              </div>
+              <div className="enrich-phrase-list" dir="auto" lang={e.language === 'ur' ? 'ur' : undefined}>
+                {enriched.phrases.map((beat) => (
+                  <div className="enrich-phrase-beat" key={beat.index}>
+                    <div className="enrich-beat-head">
+                      <span>Beat {beat.index + 1}</span>
+                      <span>{time(beat.start)}</span>
+                    </div>
+                    <div className="enrich-beat-words">
+                      {beat.words.map((ew) => {
+                        const i = ew.index
+                        const cls = [
+                          `tier-${ew.tier}`,
+                          ew.isVocalStretch ? 'is-stretch' : '',
+                          ew.behindSubject ? 'is-behind' : '',
+                          activeIndex === i ? 'active' : '',
+                          index === i || start === i ? 'marked' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                        return (
+                          <button
+                            type="button"
+                            key={i}
+                            className={cls}
+                            title={`Tier ${ew.tier} · ${ew.scale}x${ew.isVocalStretch ? ' · Vocal stretch' : ''}${ew.behindSubject ? ' · Behind subject' : ''}`}
+                            onClick={() => {
+                              if (start !== null) {
+                                c.select({
+                                  start: words[Math.min(start, i)].start,
+                                  end: words[Math.max(start, i)].end,
+                                })
+                                from(null)
+                              } else seek(ew.start)
+                              edit(i)
+                            }}
+                          >
+                            {ew.text}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
                 ))}
               </div>
               {words[index] && (
@@ -383,6 +476,14 @@ export function Captions({ c, work, file, initialTab }: Props) {
                       Cut from video
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className={'wide secondary behind-toggle-btn' + (words[index].behindSubject ? ' on' : '')}
+                    aria-pressed={Boolean(words[index].behindSubject)}
+                    onClick={() => replace({ behindSubject: !words[index].behindSubject })}
+                  >
+                    {words[index].behindSubject ? 'Behind Subject · On (110ms Echo)' : 'Place Behind Subject'}
+                  </button>
                 </>
               )}
             </div>
@@ -550,18 +651,25 @@ export function Captions({ c, work, file, initialTab }: Props) {
         ))}
 
       {tab === 'Kinetic' && <KineticPanel c={c} />}
-      {tab === 'Style' && <StyleGallery c={c} />}
+      {tab === 'Style' && <StyleGallery c={c} videoRef={videoRef} onPreview={onPreview} />}
     </>
   )
 }
 
 export function Highlights({ c, work, onDone }: Props) {
   const [useLocal, local] = useState(true),
-    [visuals, include] = useState(false)
-  const [p, update] = useState(makeProvider('OpenAI', reasoning)),
+    [visuals, include] = useState(false),
     [goal, change] = useState(''),
     [count, amount] = useState(3),
     [length, seconds] = useState(Math.max(1, Math.min(30, Math.floor(c.asset.info.duration / 4))))
+
+  useSyncExternalStore(
+    apiKeyStore.subscribe,
+    apiKeyStore.getSnapshot,
+    apiKeyStore.getSnapshot,
+  )
+  const textCandidates = apiKeyStore.getCandidatePlatforms('text')
+  const activeTextPlatform = textCandidates[0] ?? null
 
   return (
     <div className="panel-section">
@@ -580,20 +688,20 @@ export function Highlights({ c, work, onDone }: Props) {
           className={!useLocal ? 'on' : ''}
           onClick={() => local(false)}
         >
-          Provider
+          API Keys
         </button>
       </div>
 
       <button type="button" className="secondary wide" onClick={() => c.tool('Captions')}>
         {c.e.words.length ? (
           <>
-            <Check size={15} weight="regular" />
+            <Check size={16} weight="bold" />
             {c.e.words.length} words
           </>
         ) : (
           <>
             Transcript
-            <CaretRight size={14} weight="regular" />
+            <CaretRight size={14} weight="bold" />
           </>
         )}
       </button>
@@ -610,8 +718,8 @@ export function Highlights({ c, work, onDone }: Props) {
         </div>
       )}
 
-      <div className="trim-fields">
-        <div>
+      <div className="trim-io-grid">
+        <div className="trim-io-field">
           <label>Count</label>
           <input
             type="number"
@@ -621,7 +729,7 @@ export function Highlights({ c, work, onDone }: Props) {
             onChange={(ev) => amount(Math.max(1, Math.floor(+ev.target.value)))}
           />
         </div>
-        <div>
+        <div className="trim-io-field">
           <label>Seconds</label>
           <input
             type="number"
@@ -633,41 +741,64 @@ export function Highlights({ c, work, onDone }: Props) {
         </div>
       </div>
 
-      {!useLocal && (
-        <>
-          <ProviderFields p={p} list={reasoning} update={update} />
-          {p.name === 'Gemini' && (
+      {!useLocal &&
+        (activeTextPlatform ? (
+          <>
+            <div className="trim-duration-row">
+              <span className="trim-duration-label">Provider</span>
+              <span className="trim-duration-value">
+                {PLATFORM_META[activeTextPlatform].shortName}
+              </span>
+            </div>
+            {activeTextPlatform === 'gemini' && (
+              <button
+                type="button"
+                className="secondary wide"
+                aria-pressed={visuals}
+                onClick={() => include(!visuals)}
+              >
+                {visuals && <Check size={14} weight="bold" />}
+                Include frames
+              </button>
+            )}
+          </>
+        ) : (
+          <div className="captions-engine-footnote">
+            <span className="captions-engine-status">Optional BYOK required for cloud highlight ranking.</span>
             <button
               type="button"
-              className="secondary wide"
-              aria-pressed={visuals}
-              onClick={() => include(!visuals)}
+              className="captions-byok-link"
+              onClick={() => c.modal('settings')}
             >
-              {visuals && <Check size={14} weight="regular" />}
-              Include frames
+              <GearSix size={13} weight="bold" />
+              Configure BYOK in Settings
             </button>
-          )}
-        </>
-      )}
+          </div>
+        ))}
 
       <button
         type="button"
         disabled={!useLocal && !c.e.words.length}
         className="wide primary"
-        onClick={() =>
-          work('Finding highlights', async (signal, progress) => {
+        onClick={() => {
+          if (!useLocal && !activeTextPlatform) {
+            c.modal('settings')
+            return
+          }
+          void work('Finding highlights', async (signal, progress) => {
             const clips = useLocal
               ? localHighlights(c.asset.info, c.e.words, count, length)
-              : await analyze(
-                  c.e.words,
-                  p,
-                  goal,
-                  count,
-                  length,
-                  signal,
-                  visuals && p.name === 'Gemini' ? c.asset.info : undefined,
-                  progress,
-                )
+              : (
+                  await analyzeHighlightsWithFailover(
+                    c.e.words,
+                    goal,
+                    count,
+                    length,
+                    signal,
+                    visuals ? c.asset.info : undefined,
+                    progress,
+                  )
+                ).clips
             c.set({
               clips: [...c.e.clips, ...clips],
               range: { start: clips[0].start, end: clips[0].end },
@@ -676,9 +807,9 @@ export function Highlights({ c, work, onDone }: Props) {
             c.seek(clips[0].start)
             onDone?.()
           })
-        }
+        }}
       >
-        <Lightning size={15} weight="regular" />
+        <Lightning size={16} weight="bold" />
         Find clips
       </button>
     </div>

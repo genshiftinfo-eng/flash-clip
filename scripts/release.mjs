@@ -10,7 +10,6 @@ function pack(filename, files, exclude = []) {
 pack('flash-clip-web', [
   'apps/studio/out',
   'scripts/serve.mjs',
-  'scripts/local-media.mjs',
   'README.md',
   'documentation',
 ])
@@ -37,9 +36,7 @@ pack(
     '*/out/*',
     '*/node_modules/*',
     '*/public/runtime/*',
-    '*/public/flash-clip-chrome.zip',
     '*/next-env.d.ts',
     '*.tsbuildinfo',
   ],
 )
-execFileSync('unzip', ['-tq', 'dist/flash-clip-chrome.zip'])

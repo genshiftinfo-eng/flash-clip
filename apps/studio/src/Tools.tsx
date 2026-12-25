@@ -3,26 +3,56 @@ import { SpeedRampPanel } from './SpeedRampPanel'
 import { AudioProPanel } from './AudioProPanel'
 import { LayerControls } from './Layer'
 import { EditMotionSection } from './KeyframeSection'
+import { InspectorAccordion } from './components/VisualPreviewCard'
 import type { Work } from './useMedia'
 import { useState } from 'react'
 import {
   ArrowCounterClockwise,
+  ArrowsLeftRight,
   CaretDown,
   CaretUp,
   Check,
   DownloadSimple,
+  FlipHorizontal,
+  FlipVertical,
   FolderOpen,
-  Link as LinkIcon,
   MagnifyingGlassPlus,
+  Monitor,
   PencilSimple,
   Play,
   Plus,
+  Snowflake,
   SpeakerHigh,
   SpeakerSlash,
   Trash,
 } from '@phosphor-icons/react'
-import { basename, bytes, clamp, initialFrame, time, type Project, type Range } from '../../../packages/shared/model'
+import {
+  basename,
+  bytes,
+  clamp,
+  initialFrame,
+  time,
+  type BlendMode,
+  type ClipTransform,
+  type MaskShape,
+  type Project,
+  type Range,
+  type TrackMatteMode,
+  type VisualEffects,
+} from '../../../packages/shared/model'
+import { BLEND_MODES, DEFAULT_VISUAL_EFFECTS } from '../../../packages/media-core/visualEffects'
 import { Clock, Icon, Select, Slider, type Controls } from './common'
+
+const DEFAULT_TRANSFORM: ClipTransform = {
+  rotation: 0,
+  flipH: false,
+  flipV: false,
+  reverse: false,
+  cropTop: 0,
+  cropRight: 0,
+  cropBottom: 0,
+  cropLeft: 0,
+}
 
 export function SavedClips({
   c,
@@ -171,7 +201,286 @@ export function SavedClips({
   )
 }
 
-export type EditSubTab = 'trim' | 'frame' | 'clips' | 'motion'
+export type EditSubTab = 'trim' | 'frame' | 'motion' | 'cutout' | 'enhance' | 'clips'
+
+function CutoutAndMaskSection({ c }: { c: Controls }) {
+  const { e, set } = c
+  const v: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
+  const patch = (p: Partial<VisualEffects>) => set({ visuals: { ...v, ...p } })
+
+  return (
+    <>
+      <InspectorAccordion
+        title="AI Subject Cutout"
+        badge={v.bgRemoval ? 'On' : undefined}
+        defaultOpen
+      >
+        <div className="setting">
+          <span>Remove Background</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={v.bgRemoval}
+            className={'switch ' + (v.bgRemoval ? 'enabled' : '')}
+            onClick={() => patch({ bgRemoval: !v.bgRemoval })}
+          >
+            <i />
+          </button>
+        </div>
+        {v.bgRemoval && (
+          <>
+            <div className="setting">
+              <span>Captions Behind Subject</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={v.captionsBehindSubject}
+                className={'switch ' + (v.captionsBehindSubject ? 'enabled' : '')}
+                onClick={() => patch({ captionsBehindSubject: !v.captionsBehindSubject })}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="setting">
+              <span>Edge Sensitivity</span>
+              <Slider
+                label="Cutout sensitivity"
+                min={0.1}
+                max={0.9}
+                step={0.01}
+                value={v.bgThreshold}
+                change={(bgThreshold) => patch({ bgThreshold })}
+              />
+              <output>{Math.round(v.bgThreshold * 100)}%</output>
+            </div>
+          </>
+        )}
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Chroma Key (Green Screen)"
+        badge={v.chromaKey.enabled ? 'On' : undefined}
+        defaultOpen={v.chromaKey.enabled}
+      >
+        <div className="setting">
+          <span>Enable Chroma Key</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={v.chromaKey.enabled}
+            className={'switch ' + (v.chromaKey.enabled ? 'enabled' : '')}
+            onClick={() => patch({ chromaKey: { ...v.chromaKey, enabled: !v.chromaKey.enabled } })}
+          >
+            <i />
+          </button>
+        </div>
+        {v.chromaKey.enabled && (
+          <>
+            <div className="setting">
+              <span>Key Color</span>
+              <input
+                type="color"
+                aria-label="Chroma key color"
+                value={v.chromaKey.color}
+                onChange={(ev) => patch({ chromaKey: { ...v.chromaKey, color: ev.target.value } })}
+              />
+            </div>
+            <div className="setting">
+              <span>Tolerance</span>
+              <Slider
+                label="Chroma similarity"
+                min={0.05}
+                max={0.85}
+                step={0.01}
+                value={v.chromaKey.similarity}
+                change={(similarity) => patch({ chromaKey: { ...v.chromaKey, similarity } })}
+              />
+              <output>{Math.round(v.chromaKey.similarity * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Spill Suppress</span>
+              <Slider
+                label="Spill suppression"
+                min={0}
+                max={1}
+                step={0.01}
+                value={v.chromaKey.spill}
+                change={(spill) => patch({ chromaKey: { ...v.chromaKey, spill } })}
+              />
+              <output>{Math.round(v.chromaKey.spill * 100)}%</output>
+            </div>
+          </>
+        )}
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Shape Mask & Track Matte"
+        badge={v.mask.shape !== 'none' ? v.mask.shape : undefined}
+        defaultOpen={v.mask.shape !== 'none'}
+      >
+        <div className="preset-grid-2">
+          {(
+            [
+              ['none', 'None'],
+              ['circle', 'Circle'],
+              ['rect', 'Rectangle'],
+              ['rounded', 'Rounded'],
+              ['split', 'Split Wipe'],
+              ['star', 'Star'],
+              ['text', 'Text Mask'],
+            ] as [MaskShape, string][]
+          ).map(([shape, label]) => (
+            <button
+              key={shape}
+              type="button"
+              className={'preset-btn' + (v.mask.shape === shape ? ' on' : '')}
+              onClick={() => patch({ mask: { ...v.mask, shape } })}
+            >
+              <strong>{label}</strong>
+            </button>
+          ))}
+        </div>
+
+        {v.mask.shape === 'text' && (
+          <div>
+            <label>Mask Text</label>
+            <input
+              value={v.mask.text}
+              placeholder="QLIPIX"
+              onChange={(ev) => patch({ mask: { ...v.mask, text: ev.target.value } })}
+            />
+          </div>
+        )}
+
+        {v.mask.shape !== 'none' && (
+          <>
+            <div className="setting">
+              <span>Scale</span>
+              <Slider
+                label="Mask scale"
+                min={0.15}
+                max={1}
+                step={0.01}
+                value={v.mask.scale}
+                change={(scale) => patch({ mask: { ...v.mask, scale } })}
+              />
+              <output>{Math.round(v.mask.scale * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Center X</span>
+              <Slider
+                label="Mask X"
+                min={0}
+                max={1}
+                step={0.01}
+                value={v.mask.x}
+                change={(x) => patch({ mask: { ...v.mask, x } })}
+              />
+              <output>{Math.round(v.mask.x * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Center Y</span>
+              <Slider
+                label="Mask Y"
+                min={0}
+                max={1}
+                step={0.01}
+                value={v.mask.y}
+                change={(y) => patch({ mask: { ...v.mask, y } })}
+              />
+              <output>{Math.round(v.mask.y * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Invert Mask</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={v.mask.invert}
+                className={'switch ' + (v.mask.invert ? 'enabled' : '')}
+                onClick={() => patch({ mask: { ...v.mask, invert: !v.mask.invert } })}
+              >
+                <i />
+              </button>
+            </div>
+          </>
+        )}
+
+        <div>
+          <label>Track Matte Mode</label>
+          <Select
+            label="Track Matte"
+            value={v.mask.trackMatte}
+            options={{
+              none: 'None',
+              alpha: 'Alpha Matte',
+              'alpha-inverted': 'Alpha Inverted',
+              luma: 'Luma Matte',
+              'luma-inverted': 'Luma Inverted',
+            }}
+            change={(val) => patch({ mask: { ...v.mask, trackMatte: val as TrackMatteMode } })}
+          />
+        </div>
+      </InspectorAccordion>
+    </>
+  )
+}
+
+function EnhanceSection({ c }: { c: Controls }) {
+  const { e, set } = c
+  const v: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
+  const patch = (p: Partial<VisualEffects>) => set({ visuals: { ...v, ...p } })
+
+  return (
+    <>
+      <InspectorAccordion
+        title="Stabilization & De-Flicker"
+        badge={v.stabilization > 0 ? `${Math.round(v.stabilization * 100)}%` : undefined}
+        defaultOpen
+      >
+        <div className="setting">
+          <span>Stabilization</span>
+          <Slider
+            label="Video stabilization"
+            min={0}
+            max={1}
+            step={0.02}
+            value={v.stabilization}
+            change={(stabilization) => patch({ stabilization })}
+          />
+          <output>{Math.round(v.stabilization * 100)}%</output>
+        </div>
+        <div>
+          <label>Flicker Removal</label>
+          <Select
+            label="Flicker Removal"
+            value={v.flickerRemoval}
+            options={{ off: 'Off', auto: 'Auto De-Flicker', '50hz': '50 Hz (PAL)', '60hz': '60 Hz (NTSC)' }}
+            change={(val) => patch({ flickerRemoval: val as VisualEffects['flickerRemoval'] })}
+          />
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Portrait Retouch"
+        badge={v.skinSmooth > 0 ? `${Math.round(v.skinSmooth * 100)}%` : undefined}
+        defaultOpen
+      >
+        <div className="setting">
+          <span>Subtle Skin Smooth</span>
+          <Slider
+            label="Subtle skin smooth"
+            min={0}
+            max={1}
+            step={0.02}
+            value={v.skinSmooth}
+            change={(skinSmooth) => patch({ skinSmooth })}
+          />
+          <output>{Math.round(v.skinSmooth * 100)}%</output>
+        </div>
+      </InspectorAccordion>
+    </>
+  )
+}
 
 export function Trim({
   c,
@@ -205,19 +514,45 @@ export function Trim({
     set({ range: { ...r, [side]: t } })
     seek(t)
   }
+
+  const handleReset = () => {
+    if (subTab === 'frame') {
+      set({ frame: initialFrame, transform: DEFAULT_TRANSFORM, title: '', layer: undefined })
+    } else if (subTab === 'cutout') {
+      const cur = c.e.visuals ?? DEFAULT_VISUAL_EFFECTS
+      set({
+        visuals: {
+          ...cur,
+          bgRemoval: false,
+          captionsBehindSubject: false,
+          chromaKey: DEFAULT_VISUAL_EFFECTS.chromaKey,
+          mask: DEFAULT_VISUAL_EFFECTS.mask,
+        },
+      })
+    } else if (subTab === 'enhance') {
+      const cur = c.e.visuals ?? DEFAULT_VISUAL_EFFECTS
+      set({
+        visuals: {
+          ...cur,
+          stabilization: 0,
+          flickerRemoval: 'off',
+          skinSmooth: 0,
+        },
+      })
+    } else {
+      select({ start: 0, end: info.duration })
+    }
+  }
+
   return (
     <>
-      <div className="panel-head">
-        <h2>Edit</h2>
+      <div className="panel-subbar">
+        <span className="panel-subbar-label">
+          {subTab === 'frame' ? 'Framing' : subTab === 'motion' ? 'Motion' : subTab === 'cutout' ? 'Cutout' : subTab === 'enhance' ? 'Enhance' : subTab === 'clips' ? 'Clips' : 'Range & Trim'}
+        </span>
         <Icon
-          label={subTab === 'frame' ? 'Reset frame' : 'Reset trim'}
-          onClick={() => {
-            if (subTab === 'frame') {
-              set({ frame: initialFrame, title: '', layer: undefined })
-            } else {
-              select({ start: 0, end: info.duration })
-            }
-          }}
+          label={subTab === 'frame' ? 'Reset frame' : subTab === 'cutout' ? 'Reset cutout' : subTab === 'enhance' ? 'Reset cleanup' : 'Reset trim'}
+          onClick={handleReset}
         >
           <ArrowCounterClockwise size={15} weight="regular" />
         </Icon>
@@ -228,8 +563,10 @@ export function Trim({
           [
             ['trim', 'Trim'],
             ['frame', 'Frame'],
-            ['clips', 'Clips'],
             ['motion', 'Motion'],
+            ['cutout', 'Cutout'],
+            ['enhance', 'Enhance'],
+            ['clips', 'Clips'],
           ] as [EditSubTab, string][]
         ).map(([id, label]) => (
           <button
@@ -249,34 +586,29 @@ export function Trim({
         <>
           <div className="panel-section">
             <span className="section-title">Trim range</span>
-            {(['start', 'end'] as const).map((s) => (
-              <div className="scrub-time-row" key={s}>
-                <span className="scrub-time-label">{s === 'start' ? 'In' : 'Out'}</span>
-                <div className="scrub-time-right">
+            <div className="trim-io-grid">
+              {(['start', 'end'] as const).map((s) => (
+                <div className="trim-io-field" key={s}>
+                  <label>{s === 'start' ? 'In' : 'Out'}</label>
                   <Clock
-                    label={s + ' time'}
+                    label={s === 'start' ? 'In time' : 'Out time'}
                     value={r[s]}
                     min={s === 'start' ? 0 : Math.min(r.start + 1 / info.fps, info.duration)}
                     max={s === 'start' ? Math.max(0, r.end - 1 / info.fps) : info.duration}
                     onChange={(v) => change(s, v)}
+                    shortcutTag={s === 'start' ? 'I' : 'O'}
+                    shortcutTitle={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
+                    onShortcutClick={() => mark(s)}
                   />
-                  <button
-                    type="button"
-                    className="scrub-tag-btn"
-                    title={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
-                    onClick={() => mark(s)}
-                  >
-                    {s === 'start' ? 'I' : 'O'}
-                  </button>
                 </div>
-              </div>
-            ))}
-            <div className="row duration">
-              <span>Duration</span>
-              <b>{time(r.end - r.start)}</b>
+              ))}
+            </div>
+            <div className="trim-duration-row">
+              <span className="trim-duration-label">Duration</span>
+              <span className="trim-duration-value">{time(r.end - r.start)}</span>
             </div>
             <button type="button" className="wide secondary" onClick={add}>
-              <Plus size={15} weight="regular" />
+              <Plus size={16} weight="bold" />
               Save clip
             </button>
           </div>
@@ -287,8 +619,10 @@ export function Trim({
       )}
 
       {subTab === 'frame' && <Frame projects={projects} c={c} embedded />}
-      {subTab === 'clips' && <SavedClips c={c} preview={preview} />}
       {subTab === 'motion' && <EditMotionSection c={c} />}
+      {subTab === 'cutout' && <CutoutAndMaskSection c={c} />}
+      {subTab === 'enhance' && <EnhanceSection c={c} />}
+      {subTab === 'clips' && <SavedClips c={c} preview={preview} />}
     </>
   )
 }
@@ -302,9 +636,13 @@ export function Frame({
   projects: Project[]
   embedded?: boolean
 }) {
-  const { e, set } = c,
+  const { e, t, set, toast } = c,
     f = e.frame
+  const tr: ClipTransform = e.transform ?? DEFAULT_TRANSFORM
+  const vis: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
   const patch = (p: Partial<typeof f>) => set({ frame: { ...f, ...p } })
+  const patchTransform = (p: Partial<ClipTransform>) => set({ transform: { ...tr, ...p } })
+  const patchVisuals = (p: Partial<VisualEffects>) => set({ visuals: { ...vis, ...p } })
 
   return (
     <>
@@ -313,15 +651,14 @@ export function Frame({
           <h2>Frame</h2>
           <Icon
             label="Reset frame"
-            onClick={() => set({ frame: initialFrame, title: '', layer: undefined })}
+            onClick={() => set({ frame: initialFrame, transform: DEFAULT_TRANSFORM, title: '', layer: undefined })}
           >
             <ArrowCounterClockwise size={15} weight="regular" />
           </Icon>
         </div>
       )}
 
-      <div className="panel-section">
-        <span className="section-title">Aspect ratio</span>
+      <InspectorAccordion title="Aspect Ratio & Framing" badge={f.ratio} defaultOpen>
         <div className="ratio-grid">
           {['Source', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9'].map((r) => {
             const [w, h] = r.split(':').map(Number),
@@ -375,32 +712,150 @@ export function Frame({
           />
           <output>{f.zoom.toFixed(2)}×</output>
         </div>
-      </div>
+      </InspectorAccordion>
 
-      <div className="panel-section">
-        <span className="section-title">Opening title</span>
-        <input
-          placeholder="Add title"
-          dir="auto"
-          aria-label="Opening title"
-          value={e.title}
-          onChange={(ev) => set({ title: ev.target.value })}
-        />
-        {e.title && (
-          <div>
-            <label>Seconds</label>
-            <input
-              type="number"
-              min={0}
-              aria-label="Title duration in seconds"
-              value={e.titleUntil}
-              onChange={(ev) => set({ titleUntil: Math.max(0, +ev.target.value) })}
-            />
-          </div>
-        )}
-      </div>
+      <InspectorAccordion
+        title="Transform & Crop"
+        badge={tr.rotation ? `${tr.rotation}°` : undefined}
+        defaultOpen={false}
+      >
+        <div className="ed-chip-row">
+          <button
+            type="button"
+            className={'mini' + (tr.freezeAt !== undefined ? ' on' : '')}
+            onClick={() => {
+              if (tr.freezeAt !== undefined) {
+                patchTransform({ freezeAt: undefined })
+                toast('Cleared freeze frame')
+              } else {
+                patchTransform({ freezeAt: Number(t.toFixed(2)), freezeDuration: 2 })
+                toast(`Freeze frame set at ${t.toFixed(2)}s (2s hold)`)
+              }
+            }}
+          >
+            <Snowflake size={12} weight="regular" />
+            Freeze
+          </button>
+          <button
+            type="button"
+            className={'mini' + (tr.reverse ? ' on' : '')}
+            onClick={() => {
+              patchTransform({ reverse: !tr.reverse })
+              toast(!tr.reverse ? 'Reverse playback enabled' : 'Normal playback direction')
+            }}
+          >
+            <ArrowsLeftRight size={12} weight="regular" />
+            Reverse
+          </button>
+          <button
+            type="button"
+            className={'mini' + (tr.flipH ? ' on' : '')}
+            onClick={() => patchTransform({ flipH: !tr.flipH })}
+          >
+            <FlipHorizontal size={12} weight="regular" />
+            Flip H
+          </button>
+          <button
+            type="button"
+            className={'mini' + (tr.flipV ? ' on' : '')}
+            onClick={() => patchTransform({ flipV: !tr.flipV })}
+          >
+            <FlipVertical size={12} weight="regular" />
+            Flip V
+          </button>
+        </div>
 
-      <LayerControls c={c} projects={projects} />
+        <div className="setting">
+          <span>Rotation</span>
+          <Slider
+            label="Clip rotation"
+            min={-180}
+            max={180}
+            step={1}
+            value={tr.rotation}
+            change={(rotation) => patchTransform({ rotation })}
+          />
+          <output>{tr.rotation}°</output>
+        </div>
+        <div className="setting">
+          <span>Crop Vertical</span>
+          <Slider
+            label="Crop top/bottom"
+            min={0}
+            max={35}
+            step={1}
+            value={tr.cropTop}
+            change={(v) => patchTransform({ cropTop: v, cropBottom: v })}
+          />
+          <output>{tr.cropTop}%</output>
+        </div>
+        <div className="setting">
+          <span>Crop Horizontal</span>
+          <Slider
+            label="Crop left/right"
+            min={0}
+            max={35}
+            step={1}
+            value={tr.cropLeft}
+            change={(v) => patchTransform({ cropLeft: v, cropRight: v })}
+          />
+          <output>{tr.cropLeft}%</output>
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Compositing & Blend"
+        badge={vis.blendMode !== 'normal' || vis.opacity < 1 ? `${Math.round(vis.opacity * 100)}%` : undefined}
+        defaultOpen={false}
+      >
+        <div>
+          <label>Blend Mode</label>
+          <Select
+            label="Blend Mode"
+            value={vis.blendMode}
+            options={Object.fromEntries(BLEND_MODES.map((b) => [b.id, b.label]))}
+            change={(val) => patchVisuals({ blendMode: val as BlendMode })}
+          />
+        </div>
+        <div className="setting">
+          <span>Opacity</span>
+          <Slider
+            label="Clip opacity"
+            min={0.05}
+            max={1}
+            step={0.01}
+            value={vis.opacity}
+            change={(opacity) => patchVisuals({ opacity })}
+          />
+          <output>{Math.round(vis.opacity * 100)}%</output>
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion title="Opening Title & PiP Layer" defaultOpen={Boolean(e.title || e.layer)}>
+        <div className="panel-section">
+          <span className="section-title">Opening title</span>
+          <input
+            placeholder="Add title"
+            dir="auto"
+            aria-label="Opening title"
+            value={e.title}
+            onChange={(ev) => set({ title: ev.target.value })}
+          />
+          {e.title && (
+            <div>
+              <label>Seconds</label>
+              <input
+                type="number"
+                min={0}
+                aria-label="Title duration in seconds"
+                value={e.titleUntil}
+                onChange={(ev) => set({ titleUntil: Math.max(0, +ev.target.value) })}
+              />
+            </div>
+          )}
+        </div>
+        <LayerControls c={c} projects={projects} />
+      </InspectorAccordion>
     </>
   )
 }
@@ -421,14 +876,17 @@ export function Media({
   return (
     <>
       <div className="panel-section">
-        <button type="button" className="wide primary" onClick={pick}>
-          <FolderOpen size={15} weight="regular" />
-          Import files
+        <button type="button" className="dropzone local-dropzone" onClick={pick}>
+          <FolderOpen size={20} weight="bold" />
+          <strong>Drop a video file or click to open</strong>
+          <small>100% local — your video never leaves your device.</small>
         </button>
-        <button type="button" className="wide secondary" onClick={() => c.modal('import')}>
-          <LinkIcon size={15} weight="regular" />
-          Open link
-        </button>
+        {typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
+          <button type="button" className="wide secondary" onClick={() => c.modal('record')}>
+            <Monitor size={15} weight="bold" />
+            Record screen
+          </button>
+        )}
       </div>
 
       <div className="panel-section">

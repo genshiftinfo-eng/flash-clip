@@ -11,6 +11,9 @@ await build({
       "export * from './packages/caption-engine/presetEngine'",
       "export * from './packages/caption-engine/fonts'",
       "export { harmonicSpringScale, harmonicSpringSlide, renderMotionCaption } from './packages/caption-engine/motionRenderer'",
+      "export * from './packages/caption-engine/vocalEcho'",
+      "export * from './packages/caption-engine/subjectOcclusion'",
+      "export * from './packages/caption-engine/viralLayouts'",
       "export { overlay } from './packages/caption-engine/index'",
       "export { readEdit, newEdit } from './packages/shared/model'",
     ].join('\n'),
@@ -34,6 +37,16 @@ const {
   CAPTION_FONT_FACES,
   harmonicSpringScale,
   harmonicSpringSlide,
+  VOCAL_ECHO_TICK_SEC,
+  VOCAL_ECHO_SEQUENCE,
+  getVocalEchoFrameState,
+  SubjectSegmenterEngine,
+  evaluateDepthCaptionState,
+  isDepthModeActive,
+  routeSpatial4CornerZones,
+  computeSwissBentoRows,
+  computeIgStoryGooeyModel,
+  traceMergedGooeyPolygon,
   readEdit,
   newEdit,
 } = await import('../test-results/motion-captions.mjs')
@@ -222,3 +235,203 @@ test('readEdit validates and preserves motionPresetId and motionPresetOverrides 
   assert.equal(parsed.motionPresetOverrides?.layoutEngine, 'two-tier-punch')
   assert.equal(parsed.motionPresetOverrides?.accentColor, '#D4FF00')
 })
+
+test('Vocal Echo deterministically cycles the 5-font high-fashion sequence every 110ms with zoom-in punch', () => {
+  assert.equal(VOCAL_ECHO_TICK_SEC, 0.11)
+  assert.equal(VOCAL_ECHO_SEQUENCE.length, 5)
+
+  const expectedSequence = [
+    { family: 'Anton', fill: '#D4FF00', hollow: false },
+    { family: 'Instrument Serif', fill: '#F5F2EB', hollow: false },
+    { family: 'Rubik Mono One', fill: '#FF3B1D', hollow: false },
+    { family: 'Syne', fill: 'transparent', hollow: true },
+    { family: 'Playfair Display', fill: '#E0FBFC', hollow: false },
+  ]
+
+  const word = { start: 1.0, end: 1.85, index: 2 }
+  for (let i = 0; i < 5; i++) {
+    const sampleT = word.start + i * 0.11 + 0.02
+    const state = getVocalEchoFrameState(word, sampleT)
+    assert.equal(state.cycleIndex, i)
+    assert.equal(state.style.fontFamily, expectedSequence[i].family)
+    assert.equal(state.style.fillColor, expectedSequence[i].fill)
+    assert.equal(state.style.hollow, expectedSequence[i].hollow)
+    if (i === 2) {
+      assert.ok(state.style.hardOffsetShadow, 'Rubik Mono One must include hard offset shadow')
+    }
+    if (i === 3) {
+      assert.equal(state.style.strokeColor, '#FFFFFF')
+      assert.equal(state.style.strokeWidthPx, 3)
+    }
+    // Determinism check: identical inputs produce identical output
+    assert.deepEqual(getVocalEchoFrameState(word, sampleT), state)
+  }
+
+  // Entry punch zooms in from 1.18 -> ~1.00
+  const atEntry = getVocalEchoFrameState(word, word.start)
+  const settled = getVocalEchoFrameState(word, word.start + 0.5)
+  assert.ok(atEntry.punchScale >= 1.17 && atEntry.punchScale <= 1.19, `expected ~1.18 punch scale, got ${atEntry.punchScale}`)
+  assert.ok(settled.punchScale >= 1.0 && settled.punchScale < 1.03, `expected settled punch scale near 1.0, got ${settled.punchScale}`)
+})
+
+test('Subject Occlusion activates on auto-hero-behind vocal stretch or manual behindSubject toggle and suppresses foreground duplicates', () => {
+  const depthPreset = CURATED_PRESET_CATALOG.find((p) => p.occlusionMode === 'auto-hero-behind')
+  assert.ok(depthPreset, 'catalog must include depth-enabled vocal-behind-subject presets')
+
+  const base = {
+    ...newEdit(10),
+    captions: true,
+    motionPresetId: depthPreset.id,
+    words: [
+      { text: 'Normal', start: 0.2, end: 0.45 },
+      { text: 'FOREVER', start: 0.46, end: 1.24 }, // 0.78s >= 0.52s -> automatic vocal stretch
+      { text: 'pinned', start: 1.3, end: 1.54, behindSubject: true }, // short word manually pinned behind subject
+      { text: 'again', start: 1.56, end: 1.8 },
+    ],
+  }
+
+  assert.equal(isDepthModeActive(base), true)
+
+  // Normal word stays cleanly in foreground (no behind-subject or foreground suppression)
+  const normalEval = evaluateDepthCaptionState(base, 0.3)
+  assert.equal(normalEval.renderBehindSubject, false)
+  assert.equal(normalEval.isVocalEchoActive, false)
+  assert.equal(normalEval.suppressForeground, false)
+
+  // Stretched word automatically jumps behind subject with Vocal Echo and suppresses lower-third foreground
+  const stretchEval = evaluateDepthCaptionState(base, 0.72)
+  assert.equal(stretchEval.renderBehindSubject, true)
+  assert.equal(stretchEval.isVocalEchoActive, true)
+  assert.equal(stretchEval.suppressForeground, true)
+
+  // Manually pinned word triggers behind-subject & Vocal Echo even if short
+  const pinnedEval = evaluateDepthCaptionState(base, 1.4)
+  assert.equal(pinnedEval.renderBehindSubject, true)
+  assert.equal(pinnedEval.isVocalEchoActive, true)
+  assert.equal(pinnedEval.suppressForeground, true)
+
+  // Mask cache quantization groups timestamps cleanly at 30Hz
+  const seg = new SubjectSegmenterEngine()
+  assert.equal(seg.quantizeKey('clip-1', 1.0), seg.quantizeKey('clip-1', 1.005))
+  assert.notEqual(seg.quantizeKey('clip-1', 1.0), seg.quantizeKey('clip-1', 1.05))
+  seg.dispose()
+
+  // readEdit preserves occlusionMode, vocalEcho, and word.behindSubject
+  const persisted = readEdit(
+    JSON.stringify({
+      ...base,
+      motionPresetOverrides: { occlusionMode: 'behind-subject', vocalEcho: true },
+    }),
+    10,
+  )
+  assert.equal(persisted.motionPresetOverrides?.occlusionMode, 'behind-subject')
+  assert.equal(persisted.motionPresetOverrides?.vocalEcho, true)
+  assert.equal(persisted.words[2].behindSubject, true)
+})
+
+function createMockMeasureCtx(width = 1080, height = 1920) {
+  let fontPx = 40
+  const calls = []
+  return {
+    calls,
+    canvas: { width, height },
+    set font(val) {
+      const m = /(\d+(?:\.\d+)?)px/.exec(String(val))
+      if (m) fontPx = Number(m[1])
+    },
+    get font() {
+      return `${fontPx}px sans-serif`
+    },
+    measureText(text) {
+      return { width: Math.max(1, String(text).length) * fontPx * 0.56 }
+    },
+    save() {},
+    restore() {},
+    beginPath() {
+      calls.push('beginPath')
+    },
+    moveTo() {
+      calls.push('moveTo')
+    },
+    arcTo() {
+      calls.push('arcTo')
+    },
+    closePath() {
+      calls.push('closePath')
+    },
+    roundRect() {
+      calls.push('roundRect')
+    },
+  }
+}
+
+test('Viral Engine 1 (spatial-4corner) routes setup, vertical riser, Tier 3 hero, and trailing stamp across 4 zones', () => {
+  const words = enrichTranscript(
+    [
+      { word: 'This', start: 0.0, end: 0.2 },
+      { word: 'moves', start: 0.21, end: 0.44 },
+      { word: 'FAST', start: 0.45, end: 0.92 },
+      { word: 'every', start: 0.93, end: 1.15 },
+      { word: 'time', start: 1.16, end: 1.48 },
+    ],
+    { maxWordsPerPhrase: 5 },
+  ).phrases[0].words
+
+  const zones = routeSpatial4CornerZones(words)
+  assert.ok(zones.zoneC, 'Hero word must be routed to Zone C')
+  assert.equal(zones.zoneC.text, 'FAST')
+  assert.ok(zones.zoneA.length >= 1, 'Setup words routed to Zone A')
+  assert.ok(zones.zoneB.length >= 1 || zones.zoneD.length >= 1, 'Secondary & trailing words routed to Zones B/D')
+  assert.equal(
+    zones.zoneA.length + zones.zoneB.length + (zones.zoneC ? 1 : 0) + zones.zoneD.length,
+    words.length,
+  )
+})
+
+test('Viral Engine 2 (swiss-bento) equalizes pixel widths of all rows to 68% canvas target', () => {
+  const ctx = createMockMeasureCtx(1080, 1920)
+  const phrase = enrichTranscript(
+    [
+      { word: 'BUILD', start: 0.0, end: 0.25 },
+      { word: 'SOMETHING', start: 0.26, end: 0.65 },
+      { word: 'UNSTOPPABLE', start: 0.66, end: 1.15 },
+      { word: 'TODAY', start: 1.16, end: 1.55 },
+    ],
+    { maxWordsPerPhrase: 4 },
+  ).phrases[0]
+
+  const targetWidth = 1080 * 0.68
+  const rows = computeSwissBentoRows(ctx, phrase.words, targetWidth, 1920 * 0.16)
+  assert.ok(rows.length >= 2 && rows.length <= 3)
+  for (const row of rows) {
+    assert.ok(row.fittedPx >= 18)
+    assert.ok(Math.abs(row.measuredWidth - targetWidth) < targetWidth * 0.05, 'row fitted cleanly to 68% cluster width')
+  }
+})
+
+test('Viral Engine 3 (ig-story-gooey) builds stepped lines and traces unified merged arcTo polygon', () => {
+  const ctx = createMockMeasureCtx(1080, 1920)
+  const preset = CURATED_PRESET_CATALOG.find((p) => p.layoutEngine === 'ig-story-gooey')
+  assert.ok(preset, 'ig-story-gooey preset must exist')
+
+  const edit = {
+    ...newEdit(10),
+    captions: true,
+    motionPresetId: preset.id,
+    words: [
+      { text: 'Liquid', start: 0.0, end: 0.3 },
+      { text: 'merged', start: 0.31, end: 0.6 },
+      { text: 'story', start: 0.61, end: 0.9 },
+      { text: 'captions', start: 0.91, end: 1.3 },
+    ],
+  }
+  const phrase = enrichTranscript(edit.words, { maxWordsPerPhrase: 5 }).phrases[0]
+  const model = computeIgStoryGooeyModel(ctx, edit, 0.45, preset, phrase)
+  assert.ok(model.lines.length >= 2, 'must produce multi-line stepped boxes')
+  assert.equal(model.lines.flatMap((l) => l.words).filter((w) => w.isActive).length, 1)
+
+  traceMergedGooeyPolygon(ctx, model.lines, model.borderRadius)
+  assert.ok(ctx.calls.includes('arcTo'), 'merged multi-line gooey polygon must use arcTo for convex/concave fillets')
+})
+
+

@@ -1,0 +1,8 @@
+{
+  "name": "Flash Clip",
+  "description": "Local GPU video editor with 4K60 export, kinetic captions, speed ramps, film color grading, and pro docking workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

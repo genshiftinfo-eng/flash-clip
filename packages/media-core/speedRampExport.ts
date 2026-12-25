@@ -14,8 +14,15 @@ import {
   type Target,
 } from 'mediabunny'
 import { clamp, dimensions, place, type Render } from '../shared/model'
-import { overlay } from '../caption-engine'
-import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
+import {
+  SubjectSegmenterEngine,
+  evaluateDepthCaptionState,
+  isDepthModeActive,
+  overlay,
+  renderOccludedCaptionFrameAsync,
+} from '../caption-engine'
+import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
+import { probeEncoderSupport, recommendedBitrateMbps, resolveAacLcAudioConfig } from './capabilities'
 import { buildTimeRemapLUT, speedAtSourceTime, timeStretchAudioChunk } from './speedRamp'
 import { applySidechainDuckingToPcm, computeDuckingEnvelope } from './audioPro'
 import { WebGL2Compositor } from './compositor'
@@ -70,27 +77,42 @@ export async function exportSpeedRamped(
   const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d', { alpha: isAlpha })!
   const overlayOnly = isAlpha && Boolean(c.alphaOverlayOnly)
+  const socialClips = e.socialOverlays?.length ? await hydrateSocialOverlayClips(e.socialOverlays) : []
+  let segmenter: SubjectSegmenterEngine | null = null
+  let bgSnapshotCanvas: OffscreenCanvas | null = null
+  let bgSnapshotCtx: OffscreenCanvasRenderingContext2D | null = null
+  if (!overlayOnly && isDepthModeActive(e)) {
+    segmenter = new SubjectSegmenterEngine()
+    bgSnapshotCanvas = new OffscreenCanvas(w, h)
+    bgSnapshotCtx = bgSnapshotCanvas.getContext('2d')
+  }
   const gradeActive = !overlayOnly && isColorGradeActive(e.colorGrade)
   let glCanvas: OffscreenCanvas | null = null
   let glComp: WebGL2Compositor | null = null
   let stageCanvas: OffscreenCanvas | null = null
   let stageCtx: OffscreenCanvasRenderingContext2D | null = null
   if (gradeActive && e.colorGrade) {
-    glCanvas = new OffscreenCanvas(w, h)
-    glComp = WebGL2Compositor.create(glCanvas)
-    if (glComp) {
-      stageCanvas = new OffscreenCanvas(w, h)
-      stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
-      if (e.colorGrade.customLutId) {
-        const lut = await loadStoredCubeLut(
-          e.colorGrade.customLutId,
-          e.colorGrade.customLutName || 'Custom LUT',
-          read,
-        )
-        if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
-      } else if (e.colorGrade.preset !== 'none') {
-        glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+    try {
+      glCanvas = new OffscreenCanvas(w, h)
+      glComp = WebGL2Compositor.create(glCanvas)
+      if (glComp) {
+        stageCanvas = new OffscreenCanvas(w, h)
+        stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
+        if (e.colorGrade.customLutId) {
+          const lut = await loadStoredCubeLut(
+            e.colorGrade.customLutId,
+            e.colorGrade.customLutName || 'Custom LUT',
+            read,
+          )
+          if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
+        } else if (e.colorGrade.preset !== 'none') {
+          glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+        }
       }
+    } catch {
+      glComp?.dispose()
+      glComp = null
+      glCanvas = null
     }
   }
 
@@ -107,8 +129,14 @@ export async function exportSpeedRamped(
     hardwareAcceleration: c.hardwareAcceleration || probe.accelerationMode,
   })
 
+  const aacCfg = !webm ? await resolveAacLcAudioConfig(48000) : null
   const audioSource =
-    at && !e.muted ? new AudioSampleSource({ codec: webm ? 'opus' : 'aac', bitrate: 192000 }) : null
+    at && !e.muted
+      ? new AudioSampleSource({
+          codec: webm ? 'opus' : aacCfg!.codec,
+          bitrate: webm ? 192000 : aacCfg!.bitrate,
+        })
+      : null
 
   const output = new Output({
     target,
@@ -156,65 +184,94 @@ export async function exportSpeedRamped(
 
       // Stream canvases in chronological timestamp order for zero-reseek decoding speed
       const iter = sink.canvasesAtTimestamps(flatTimestamps)[Symbol.asyncIterator]()
-      for (let i = 0; i < specs.length; i++) {
-        const spec = specs[i]
-        const subCanvases: (OffscreenCanvas | HTMLCanvasElement)[] = []
-        for (let s = 0; s < spec.subTimes.length; s++) {
-          const next = await iter.next()
-          if (next.value?.canvas) subCanvases.push(next.value.canvas)
-        }
-
-        const { x, y, dw, dh } = place(info, e.frame, spec.centerSrcTime, w, h)
-        const targetCtx = glComp && stageCtx ? stageCtx : ctx
-        if (isAlpha) {
-          targetCtx.clearRect(0, 0, w, h)
-          if (targetCtx !== ctx) ctx.clearRect(0, 0, w, h)
-        } else {
-          targetCtx.fillStyle = 'black'
-          targetCtx.fillRect(0, 0, w, h)
-          if (targetCtx !== ctx) {
-            ctx.fillStyle = 'black'
-            ctx.fillRect(0, 0, w, h)
+      try {
+        for (let i = 0; i < specs.length; i++) {
+          const spec = specs[i]
+          const subCanvases: (OffscreenCanvas | HTMLCanvasElement)[] = []
+          for (let s = 0; s < spec.subTimes.length; s++) {
+            const next = await iter.next()
+            if (next.value?.canvas) subCanvases.push(next.value.canvas)
           }
-        }
 
-        if (!overlayOnly && subCanvases.length) {
-          if (subCanvases.length === 1) {
-            targetCtx.globalAlpha = 1
-            targetCtx.drawImage(subCanvases[0], x, y, dw, dh)
+          const { x, y, dw, dh } = place(info, e.frame, spec.centerSrcTime, w, h)
+          const targetCtx = glComp && stageCtx ? stageCtx : ctx
+          if (isAlpha) {
+            targetCtx.clearRect(0, 0, w, h)
+            if (targetCtx !== ctx) ctx.clearRect(0, 0, w, h)
           } else {
-            // Equal-weight optical shutter frame accumulation
-            targetCtx.save()
-            for (let s = 0; s < subCanvases.length; s++) {
-              targetCtx.globalAlpha = s === 0 ? 1 : 1 / (s + 1)
-              targetCtx.drawImage(subCanvases[s], x, y, dw, dh)
+            targetCtx.fillStyle = 'black'
+            targetCtx.fillRect(0, 0, w, h)
+            if (targetCtx !== ctx) {
+              ctx.fillStyle = 'black'
+              ctx.fillRect(0, 0, w, h)
             }
-            targetCtx.restore()
+          }
+
+          if (!overlayOnly && subCanvases.length) {
+            if (subCanvases.length === 1) {
+              targetCtx.globalAlpha = 1
+              targetCtx.drawImage(subCanvases[0], x, y, dw, dh)
+            } else {
+              // Equal-weight optical shutter frame accumulation
+              targetCtx.save()
+              for (let s = 0; s < subCanvases.length; s++) {
+                targetCtx.globalAlpha = s === 0 ? 1 : 1 / (s + 1)
+                targetCtx.drawImage(subCanvases[s], x, y, dw, dh)
+              }
+              targetCtx.restore()
+            }
+          }
+
+          if (glComp && glCanvas && stageCanvas && targetCtx !== ctx && e.colorGrade) {
+            const rendered = glComp.renderFrame(stageCanvas, {
+              boxX: 0,
+              boxY: 0,
+              boxW: 1,
+              boxH: 1,
+              alphaCheckerboard: false,
+              overlayOnly: false,
+              colorGrade: e.colorGrade,
+              splitWipe: -1,
+              timeSec: spec.centerSrcTime,
+            })
+            ctx.drawImage(rendered ? glCanvas : stageCanvas, 0, 0)
+          }
+
+          await layer?.draw(ctx, spec.centerSrcTime)
+          if (
+            segmenter &&
+            bgSnapshotCanvas &&
+            bgSnapshotCtx &&
+            !overlayOnly &&
+            evaluateDepthCaptionState(e, spec.centerSrcTime).renderBehindSubject
+          ) {
+            bgSnapshotCtx.clearRect(0, 0, w, h)
+            bgSnapshotCtx.drawImage(ctx.canvas, 0, 0)
+            await renderOccludedCaptionFrameAsync({
+              ctx,
+              videoSource: bgSnapshotCanvas,
+              placement: { x: 0, y: 0, dw: w, dh: h },
+              edit: e,
+              timeSec: spec.centerSrcTime,
+              segmenter,
+              cacheNamespace: c.asset.id || 'speed-ramp',
+              skipBackgroundPass: true,
+              paintForegroundCaption: overlay,
+            })
+          } else {
+            overlay(ctx, e, spec.centerSrcTime)
+          }
+          if (socialClips.length) {
+            renderSocialOverlaysFrame(ctx, socialClips, spec.centerSrcTime)
+          }
+
+          await videoSource.add(spec.outTime, frameDur, { keyFrame: i % Math.round(effectiveFps * 2) === 0 })
+          if (i % 4 === 0 || i === specs.length - 1) {
+            report('Rendering speed ramp', (i + 1) / specs.length)
           }
         }
-
-        if (glComp && glCanvas && stageCanvas && targetCtx !== ctx && e.colorGrade) {
-          const rendered = glComp.renderFrame(stageCanvas, {
-            boxX: 0,
-            boxY: 0,
-            boxW: 1,
-            boxH: 1,
-            alphaCheckerboard: false,
-            overlayOnly: false,
-            colorGrade: e.colorGrade,
-            splitWipe: -1,
-            timeSec: spec.centerSrcTime,
-          })
-          ctx.drawImage(rendered ? glCanvas : stageCanvas, 0, 0)
-        }
-
-        await layer?.draw(ctx, spec.centerSrcTime)
-        overlay(ctx, e, spec.centerSrcTime)
-
-        await videoSource.add(spec.outTime, frameDur, { keyFrame: i % Math.round(effectiveFps * 2) === 0 })
-        if (i % 4 === 0 || i === specs.length - 1) {
-          report('Rendering speed ramp', (i + 1) / specs.length)
-        }
+      } finally {
+        await iter.return?.()
       }
     }
 
@@ -304,6 +361,7 @@ export async function exportSpeedRamped(
     await output.cancel().catch(() => {})
     throw err
   } finally {
+    segmenter?.dispose()
     glComp?.dispose()
   }
 }

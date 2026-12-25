@@ -1,6 +1,6 @@
 'use client'
 import { memo, useEffect, useRef, useState } from 'react'
-import { Star } from '@phosphor-icons/react'
+import { BookmarkSimple } from '@phosphor-icons/react'
 import { overlay, presets, splitWords } from '../../../../packages/caption-engine'
 import { newEdit } from '../../../../packages/shared/model'
 
@@ -66,7 +66,7 @@ export const TemplateTile = memo(function TemplateTile({
             onToggleFavorite(id)
           }}
         >
-          <Star size={14} weight={favorite ? 'fill' : 'regular'} />
+          <BookmarkSimple size={14} weight={favorite ? 'fill' : 'bold'} />
         </button>
       )}
       <button
