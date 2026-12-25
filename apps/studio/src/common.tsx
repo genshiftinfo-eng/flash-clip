@@ -23,7 +23,7 @@ export type StagePreviewOverride = {
 } | null
 
 export type Tool =
-  | 'Downloads'
+  | 'Projects'
   | 'Media'
   | 'Trim'
   | 'Captions'
@@ -34,22 +34,16 @@ export type Tool =
   | 'Visuals'
   | 'Color'
   | 'Audio'
-  | 'Director'
-  | 'ApiKeys'
   | 'Exports'
 
 export type RailTool =
+  | 'Projects'
   | 'Media'
   | 'Trim'
   | 'Captions'
   | 'Social'
-  | 'Clips'
-  | 'Frame'
   | 'Visuals'
   | 'Color'
-  | 'Audio'
-  | 'Director'
-  | 'ApiKeys'
 
 export type Popup =
   | 'import'
@@ -375,7 +369,17 @@ export function Clock({
   )
 }
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({
+  title,
+  close,
+  children,
+  wide = false,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  wide?: boolean
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
@@ -405,12 +409,12 @@ export function Modal({ title, close, children }: { title: string; close: () => 
       }}
       aria-label={title}
     >
-      <div className="sheet-panel">
+      <div className={'sheet-panel' + (wide ? ' wide' : '')}>
         <div className="sheet-head">
           <h2>{title}</h2>
-          <Icon onClick={close} label="Close">
-            <X size={16} weight="bold" />
-          </Icon>
+          <button type="button" className="sheet-close-btn" aria-label="Close" title="Close" onClick={close}>
+            <X size={16} weight="regular" />
+          </button>
         </div>
         {children}
       </div>
@@ -433,7 +437,6 @@ export function Slider({
   step?: number
   change: (n: number) => void
 }) {
-  const pct = max > min ? ((value - min) / (max - min)) * 100 : 0
   return (
     <input
       type="range"
@@ -442,9 +445,7 @@ export function Slider({
       max={max}
       step={step}
       value={value}
-      style={{
-        background: `linear-gradient(to right, var(--accent-solid) ${pct}%, var(--border-subtle) 0)`,
-      }}
+      className="ql-range-slider"
       onChange={(ev) => change(+ev.target.value)}
     />
   )

@@ -17,13 +17,13 @@ interface StoredBrandKit {
 
 const DEFAULT_STORED: StoredBrandKit = {
   avatarStorageId: null,
-  displayName: 'Alex Rivera',
-  handle: '@alexrivera',
-  followersCount: '128K',
-  postsCount: '248',
-  followingCount: '412',
-  verified: true,
-  accentColor: '#3897F0',
+  displayName: '',
+  handle: '',
+  followersCount: '',
+  postsCount: '',
+  followingCount: '',
+  verified: false,
+  accentColor: '#111113',
   fontFamily: 'Plus Jakarta Sans',
 }
 
@@ -91,10 +91,17 @@ function readStoredBrandKit(): StoredBrandKit {
     const raw = localStorage.getItem(BRAND_KIT_STORAGE_KEY)
     if (!raw) return { ...DEFAULT_STORED }
     const parsed = JSON.parse(raw) as Partial<StoredBrandKit>
+    const isLegacyPlaceholder =
+      parsed.displayName === 'Alex Rivera' &&
+      parsed.handle === '@alexrivera' &&
+      !parsed.avatarStorageId
+    if (isLegacyPlaceholder) {
+      return { ...DEFAULT_STORED }
+    }
     return {
       avatarStorageId: typeof parsed.avatarStorageId === 'string' ? parsed.avatarStorageId : null,
-      displayName: typeof parsed.displayName === 'string' && parsed.displayName.trim() ? parsed.displayName : DEFAULT_STORED.displayName,
-      handle: typeof parsed.handle === 'string' && parsed.handle.trim() ? parsed.handle : DEFAULT_STORED.handle,
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : DEFAULT_STORED.displayName,
+      handle: typeof parsed.handle === 'string' ? parsed.handle : DEFAULT_STORED.handle,
       followersCount: typeof parsed.followersCount === 'string' ? parsed.followersCount : DEFAULT_STORED.followersCount,
       postsCount: typeof parsed.postsCount === 'string' ? parsed.postsCount : DEFAULT_STORED.postsCount,
       followingCount: typeof parsed.followingCount === 'string' ? parsed.followingCount : DEFAULT_STORED.followingCount,

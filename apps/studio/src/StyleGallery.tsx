@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useMemo, memo, type RefObject } from 'react'
-import { Check, Star, TextT, X } from '@phosphor-icons/react'
+import { BookmarkSimple, Check, TextT, X } from '@phosphor-icons/react'
 import {
   ACTIVE_SHADER_LABELS,
   CURATED_ACCENT_SWATCHES,
@@ -192,7 +192,7 @@ const MotionTile = memo(function MotionTile({
         aria-pressed={favorite}
         onClick={save}
       >
-        <Star size={14} weight={favorite ? 'fill' : 'regular'} />
+        <BookmarkSimple size={14} weight={favorite ? 'fill' : 'bold'} />
       </button>
     </div>
   )
@@ -277,7 +277,7 @@ const ClassicTile = memo(function ClassicTile({
         aria-pressed={favorite}
         onClick={save}
       >
-        <Star size={14} weight={favorite ? 'fill' : 'regular'} />
+        <BookmarkSimple size={14} weight={favorite ? 'fill' : 'bold'} />
       </button>
     </div>
   )

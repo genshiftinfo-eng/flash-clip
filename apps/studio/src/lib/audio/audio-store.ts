@@ -1,7 +1,6 @@
 import {
   DEFAULT_DSP_SETTINGS,
   DEFAULT_DUCKING_CONFIG,
-  createDefaultAudioTracks,
   cloneDsp,
   type AudioAsset,
   type AudioClip,
@@ -42,7 +41,7 @@ export interface AudioStoreSnapshot {
 }
 
 export class AudioEngineStore {
-  private tracks: AudioTrack[] = createDefaultAudioTracks();
+  private tracks: AudioTrack[] = [];
   private clips: AudioClip[] = [];
   private assets = new Map<string, AudioAsset>();
   private buffers = new Map<string, AudioBuffer>();
@@ -300,6 +299,10 @@ export class AudioEngineStore {
 
   deleteClip(clipId: string): void {
     this.clips = this.clips.filter((c) => c.id !== clipId);
+    const occupiedTrackIds = new Set(this.clips.map((c) => c.trackId));
+    this.tracks = this.tracks
+      .filter((t) => occupiedTrackIds.has(t.id))
+      .map((t, index) => ({ ...t, order: index }));
     if (this.selectedClipId === clipId) {
       this.selectedClipId = null;
     }
@@ -444,7 +447,7 @@ export class AudioEngineStore {
   }
 
   reset(): void {
-    this.tracks = createDefaultAudioTracks();
+    this.tracks = [];
     this.clips = [];
     this.assets = new Map();
     this.buffers = new Map();
@@ -457,7 +460,7 @@ export class AudioEngineStore {
 
   loadSerializedState(serialized: SerializedMultiTrackAudio | undefined): void {
     if (!serialized) {
-      this.tracks = createDefaultAudioTracks();
+      this.tracks = [];
       this.clips = [];
       this.selectedClipId = null;
       this.duckingConfig = { ...DEFAULT_DUCKING_CONFIG };
@@ -465,14 +468,14 @@ export class AudioEngineStore {
       this.emitUI();
       return;
     }
-    this.tracks =
-      serialized.tracks && serialized.tracks.length > 0
-        ? serialized.tracks.map((t) => ({ ...t }))
-        : createDefaultAudioTracks();
     this.clips = (serialized.clips ?? []).map((c) => ({
       ...c,
       dsp: cloneDsp(c.dsp ?? DEFAULT_DSP_SETTINGS),
     }));
+    const occupiedIds = new Set(this.clips.map((c) => c.trackId));
+    this.tracks = (serialized.tracks ?? [])
+      .filter((t) => occupiedIds.has(t.id))
+      .map((t, index) => ({ ...t, order: index }));
     this.duckingConfig = {
       ...DEFAULT_DUCKING_CONFIG,
       ...(serialized.duckingConfig ?? {}),

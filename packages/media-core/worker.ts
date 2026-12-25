@@ -8,7 +8,6 @@ import {
   CanvasSink,
   Conversion,
   HLS,
-  HLS_FORMATS,
   Input,
   Mp4OutputFormat,
   Output,
@@ -16,7 +15,6 @@ import {
   QUALITY_MEDIUM,
   QUALITY_VERY_HIGH,
   StreamTarget,
-  UrlSource,
   WavOutputFormat,
   WebMOutputFormat,
   canEncodeAudio,
@@ -26,7 +24,7 @@ import {
 } from 'mediabunny'
 import { loadLayer, type OverlayVideo } from './layer'
 import { registerAacEncoder } from '@mediabunny/aac-encoder'
-import { clamp, dimensions, place, validMediaUrl, type Info, type Render } from '../shared/model'
+import { clamp, dimensions, place, type Info, type Render } from '../shared/model'
 import { directory, read, store } from '../storage'
 import { sequence } from './sequence'
 import { muxWithPreRenderedMixdown } from './mixdownMux'
@@ -40,7 +38,7 @@ import {
 } from '../caption-engine'
 import { loadStoredCustomFont } from '../caption-engine/customFonts'
 import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
-import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
+import { probeEncoderSupport, recommendedBitrateMbps, resolveAacLcAudioConfig } from './capabilities'
 import { buildTimeRemapLUT, isSpeedRampActive } from './speedRamp'
 import { exportSpeedRamped } from './speedRampExport'
 import {
@@ -284,21 +282,29 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false, mixdownA
       let stageCanvas: OffscreenCanvas | null = null
       let stageCtx: OffscreenCanvasRenderingContext2D | null = null
       if (gradeActive && !overlayOnly && e.colorGrade) {
-        glCanvas = new OffscreenCanvas(w, h)
-        glComp = WebGL2Compositor.create(glCanvas)
-        if (glComp) {
-          stageCanvas = new OffscreenCanvas(w, h)
-          stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
-          if (e.colorGrade.customLutId) {
-            const lut = await loadStoredCubeLut(
-              e.colorGrade.customLutId,
-              e.colorGrade.customLutName || 'Custom LUT',
-              read,
-            )
-            if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
-          } else if (e.colorGrade.preset !== 'none') {
-            glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+        try {
+          glCanvas = new OffscreenCanvas(w, h)
+          glComp = WebGL2Compositor.create(glCanvas)
+          if (glComp) {
+            stageCanvas = new OffscreenCanvas(w, h)
+            stageCtx = stageCanvas.getContext('2d', { alpha: isAlpha })
+            if (e.colorGrade.customLutId) {
+              const lut = await loadStoredCubeLut(
+                e.colorGrade.customLutId,
+                e.colorGrade.customLutName || 'Custom LUT',
+                read,
+              )
+              if (lut) glComp.setLut3D(lut, e.colorGrade.customLutId)
+            } else if (e.colorGrade.preset !== 'none') {
+              glComp.setLut3D(generatePresetLut3D(e.colorGrade.preset, 17), 'preset:' + e.colorGrade.preset)
+            }
           }
+        } catch {
+          glComp?.dispose()
+          glComp = null
+          glCanvas = null
+          stageCanvas = null
+          stageCtx = null
         }
       }
       video = {
@@ -392,9 +398,11 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false, mixdownA
     } else if (pcm) {
       audioOptions = { codec: 'pcm-s16', numberOfChannels: 1, sampleRate: 16000 }
     } else {
+      const aacCfg = format !== 'WAV' && !webm ? await resolveAacLcAudioConfig(48000) : null
       audioOptions = {
         codec: format === 'WAV' ? 'pcm-s16' : webm ? 'opus' : 'aac',
         forceTranscode: true,
+        ...(aacCfg ? { sampleRate: aacCfg.sampleRate, bitrate: aacCfg.bitrate } : {}),
         ...(duckEnvelope
           ? {
               process(sample: AudioSample) {
@@ -483,14 +491,18 @@ async function fallback(file: Blob, c: Render, id: string) {
     c.format === 'WAV'
       ? ['-vn', '-c:a', 'pcm_s16le']
       : c.format === 'M4A'
-        ? ['-vn', '-c:a', 'aac']
+        ? ['-vn', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-b:a', '192k']
         : [
             '-c:v',
             c.format === 'MP4' ? 'libx264' : 'libvpx-vp9',
             ...(c.format === 'MP4' ? ['-preset', 'veryfast'] : ['-b:v', '0']),
             '-crf',
             c.quality === 'High' ? '20' : c.quality === 'Medium' ? '25' : '16',
-            ...(muted ? ['-an'] : ['-c:a', c.format === 'MP4' ? 'aac' : 'libopus']),
+            ...(muted
+              ? ['-an']
+              : c.format === 'MP4'
+                ? ['-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-b:a', '192k']
+                : ['-c:a', 'libopus']),
           ]
   const code = core.exec(
     '-protocol_whitelist',
@@ -507,67 +519,14 @@ async function fallback(file: Blob, c: Render, id: string) {
   if (code !== 0) throw Error('FFmpeg could not convert these tracks. Try another format.')
   return store(id, new Blob([core.FS.readFile(name)]))
 }
-async function hls(url: string, id: string) {
-  const origin = new URL(validMediaUrl(url)).origin
-  const input = new Input({
-    formats: HLS_FORMATS,
-    formatOptions: { hls: { offsetTimestampsByDateTime: false } },
-    source: new UrlSource(url, {
-      // Mediabunny expects seconds. Policy rejections must never enter the retry loop.
-      getRetryDelay: (n, error) => (n < 3 && error instanceof TypeError ? 0.5 * n : null),
-      fetchFn: async (u, init) => {
-        const href = validMediaUrl(u instanceof Request ? u.url : String(u))
-        if (new URL(href).origin !== origin) throw Error('Only same-origin HLS segments are supported.')
-        const res = await fetch(href, {
-          ...init,
-          credentials: 'omit',
-          redirect: 'error',
-          referrerPolicy: 'no-referrer',
-        })
-        if (
-          href === url ||
-          /\.m3u8($|[?#])/i.test(href) ||
-          /mpegurl/i.test(res.headers.get('Content-Type') || '')
-        ) {
-          const body = await res.clone().text()
-          if (/#EXT-X-(?:SESSION-)?KEY:/i.test(body)) throw Error('Encrypted streams are not supported.')
-          if (/#EXTINF/.test(body) && !body.includes('#EXT-X-ENDLIST'))
-            throw Error('Live streams are unsupported.')
-        }
-        return res
-      },
-    }),
-  })
-  try {
-    const v = await input.getPrimaryVideoTrack()
-    const a = await input.getPrimaryAudioTrack(),
-      primary = v || a
-    if (!primary || (await primary.isLive())) throw Error('Only unencrypted on-demand HLS is supported.')
-    await ensureAudio()
-    const dest = await targetFor(id)
-    const conversion = await Conversion.init({
-      input,
-      tracks: 'primary',
-      output: new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: dest.target }),
-    })
-    if (!conversion.isValid || !conversion.utilizedTracks.includes(primary))
-      throw Error('Incompatible HLS tracks.')
-    conversion.onProgress = (f) => report('Importing HLS', f)
-    await conversion.execute()
-    return check(await dest.result(), !v, undefined, !!a)
-  } finally {
-    input.dispose()
-  }
-}
 self.onmessage = async ({
-  data: { op, file, config, id, url, stamp, mixdownAudio },
+  data: { op, file, config, id, stamp, mixdownAudio },
 }: MessageEvent<{
   stamp: number
   op: string
   file: Blob
   config: Render
   id: string
-  url: string
   mixdownAudio?: Blob
 }>) => {
   try {
@@ -611,8 +570,11 @@ self.onmessage = async ({
           Math.max(0, stamp - 0.32),
           stamp + 0.36,
         )) {
-          times.push(sample.timestamp)
-          sample.close()
+          try {
+            times.push(sample.timestamp)
+          } finally {
+            sample.close()
+          }
         }
         postMessage({ result: times })
       } finally {
@@ -684,7 +646,6 @@ self.onmessage = async ({
     }
     let result: Info | Blob
     if (op === 'inspect') result = await inspect(file)
-    else if (op === 'hls') result = await hls(url, id)
     else if (op === 'pcm') result = await convert(file, config, undefined, true)
     else {
       const e = config.edit,

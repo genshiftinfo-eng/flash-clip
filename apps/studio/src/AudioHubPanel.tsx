@@ -18,6 +18,7 @@ import {
   Waveform,
 } from '@phosphor-icons/react';
 import { clamp } from '../../../packages/shared/model';
+import { Select } from './common';
 import { AudioClipInspector } from './AudioClipInspector';
 import {
   createAudioAssetFromBuffer,
@@ -546,19 +547,22 @@ export function AudioHubPanel({
             <div className="audio-param-label">
               <span>Microphone Input</span>
             </div>
-            <select
-              className="audio-select"
+            <Select
+              label="Microphone input"
               value={selectedMicId}
               disabled={recording}
-              onChange={(ev) => setSelectedMicId(ev.target.value)}
-            >
-              {micDevices.length === 0 && <option value="">Default Microphone</option>}
-              {micDevices.map((d, idx) => (
-                <option key={d.deviceId || idx} value={d.deviceId}>
-                  {d.label || `Microphone ${idx + 1}`}
-                </option>
-              ))}
-            </select>
+              options={
+                micDevices.length === 0
+                  ? { '': 'Default Microphone' }
+                  : Object.fromEntries(
+                      micDevices.map((d, idx) => [
+                        d.deviceId || String(idx),
+                        d.label || `Microphone ${idx + 1}`,
+                      ]),
+                    )
+              }
+              change={setSelectedMicId}
+            />
           </div>
 
           <div className="audio-param-row">

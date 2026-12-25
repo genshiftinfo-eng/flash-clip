@@ -5,8 +5,8 @@ import {
   Microphone,
   Play,
   Plus,
+  Scissors,
   SkipForward,
-  Sparkle,
   Stop,
   Trash,
   Waveform,
@@ -509,7 +509,7 @@ export function AudioProPanel({
               <b>{fillerScan.retakes.length}</b>
             </div>
             <button type="button" className="wide secondary" onClick={stripFillersAndRetakes}>
-              <Sparkle size={14} weight="regular" />
+              <Scissors size={14} weight="bold" />
               Strip Fillers &amp; Retakes
             </button>
           </section>

@@ -520,20 +520,6 @@ export function place(info: Info, frame: Framing, t: number, w: number, h: numbe
   const x = auto && dw > w ? clamp((fx * dw - w / 2) / (dw - w), 0, 1) : auto ? 0.5 : frame.x
   return { x: (w - dw) * x, y: (h - dh) * (auto ? 0.5 : frame.y), dw, dh }
 }
-export function validMediaUrl(value: string) {
-  const u = new URL(value)
-  if (!/^https?:$/.test(u.protocol) || u.password || u.username)
-    throw Error('Use a direct HTTP or HTTPS media URL.')
-  if (
-    /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/i.test(
-      u.hostname.replace(/\.+$/, ''),
-    )
-  )
-    throw Error('This platform does not allow downloading here. Import an authorized local copy.')
-  if (/\.mpd$/i.test(u.pathname))
-    throw Error('DASH manifests are unsupported. Try an authorized direct file.')
-  return u.href
-}
 const r = { start: z.number().nonnegative(), end: z.number().positive() }
 const unit = z.number().min(0).max(1)
 export const projectSchema = z.object({

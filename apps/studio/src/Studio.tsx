@@ -1,45 +1,52 @@
 'use client'
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
+import {
+  CaretLeft,
   CircleNotch,
   ClosedCaptioning,
   Export,
   FilmSlate,
   FolderSimple,
-  Key,
-  MagicWand,
-  Plus,
-  Rows,
+  GearSix,
+  Moon,
+  PlayCircle,
   Scissors,
   ShareNetwork,
-  SidebarSimple,
   SlidersHorizontal,
-  TerminalWindow,
-  Waveform,
+  SquaresFour,
+  Stack,
+  Sun,
+  UploadSimple,
   X,
 } from '@phosphor-icons/react'
 import { download } from '../../../packages/storage'
 import { task } from '../../../packages/media-core/client'
-import { createColorPreset, DEFAULT_COLOR_GRADE } from '../../../packages/media-core/colorStudio'
-import { createSpeedRampPreset } from '../../../packages/media-core/speedRamp'
 import { splitWords } from '../../../packages/caption-engine'
 import { basename, clamp, type Format, type Range } from '../../../packages/shared/model'
 import { Icon, Modal, type Controls, type Popup, type RailTool, type StagePreviewOverride, type Tool } from './common'
-import { extension, useMedia } from './useMedia'
+import { useMedia } from './useMedia'
 import { QlipixLogo } from './components/QlipixLogo'
 import { consumePendingIntent } from './lib/pendingMedia'
 import { Viewer } from './Viewer'
 import { PlayerTransportBar, Timeline } from './Timeline'
-import { Downloads } from './Downloads'
-import { Media, Trim, type EditSubTab } from './Tools'
+import { Trim, type EditSubTab } from './Tools'
 import { Captions } from './Captions'
 import { ColorStudioPanel } from './ColorStudioPanel'
 import { VisualsPanel } from './VisualsPanel'
-import { DirectorPanel } from './DirectorPanel'
 import { SocialPanel } from './SocialPanel'
-import { AudioHubPanel } from './AudioHubPanel'
-import { parseLocalDirectorPrompt } from '../../../packages/ai/director'
+import { ProjectsPanel } from './ProjectsPanel'
+import { UnifiedMediaPanel, categorizeMediaFile, type LocalImageAsset } from './UnifiedMediaPanel'
+import { TranscriptionProgressPopover } from './TranscriptionProgressPopover'
+import { computeTimelineLayout, TIMELINE_COLLAPSED_HEIGHT } from './lib/timelineLayout'
 import { ExportDialog, ImportDialog, Record, CommandMenu } from './Dialogs'
+import { SettingsModal } from './SettingsModal'
 import { getToolBySlug, resolveToolSlugFromLocation } from './seo/toolsRegistry'
 import { useSeoHead } from './seo/SeoEngine'
 import type { ExportPreset } from '../../../packages/media-core/capabilities'
@@ -57,6 +64,8 @@ import {
 import { audioScheduler } from './lib/audio/audio-scheduler'
 import { audioEngineStore } from './lib/audio/audio-store'
 import type { AudioTrackRole } from './lib/audio/types'
+import { apiKeyStore, sanitizeEditForExport } from './lib/api-keys/store'
+import { applyTheme, readStoredTheme, type QlipixTheme } from './lib/theme'
 
 const STUDIO_AUDIO_FILE_RE = /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
 function isDroppedAudioFile(file: File): boolean {
@@ -70,22 +79,20 @@ function inferDroppedAudioRole(name: string, duration: number): AudioTrackRole {
 }
 
 const RAIL_TOOLS: readonly { id: RailTool; label: string; icon: typeof FolderSimple }[] = [
+  { id: 'Projects', label: 'Projects', icon: SquaresFour },
   { id: 'Media', label: 'Media', icon: FolderSimple },
   { id: 'Trim', label: 'Edit', icon: Scissors },
   { id: 'Captions', label: 'Captions', icon: ClosedCaptioning },
   { id: 'Social', label: 'Social', icon: ShareNetwork },
-  { id: 'Visuals', label: 'Visuals', icon: MagicWand },
+  { id: 'Visuals', label: 'Visuals', icon: Stack },
   { id: 'Color', label: 'Color', icon: SlidersHorizontal },
-  { id: 'Audio', label: 'Audio', icon: Waveform },
 ]
 
 const DRAWER_DEFAULT = 312
 const DRAWER_MIN = 280
 const DRAWER_MAX = 440
-const TIMELINE_DEFAULT = 284
-const TIMELINE_MIN = 200
-const TIMELINE_MAX = 520
-const TIMELINE_COLLAPSED_HEIGHT = 36
+const TIMELINE_MIN = 124
+const TIMELINE_MAX = 460
 const SPEED_OPTIONS = ['0.5', '1', '1.5', '2'] as const
 
 function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
@@ -119,9 +126,14 @@ function writeStorage(key: string, value: string) {
 }
 
 function mapToRailTool(tab: Tool): RailTool {
-  if (tab === 'Downloads') return 'Media'
-  if (tab === 'AI Clips') return 'Director'
-  if (tab === 'Exports') return 'Trim'
+  if (tab === 'AI Clips') return 'Captions'
+  if (tab === 'Exports' || tab === 'Frame' || tab === 'Clips') return 'Trim'
+  if (tab === 'Audio') return 'Media'
+  return tab
+}
+
+function getDrawerTitle(tab: RailTool): string {
+  if (tab === 'Trim') return 'Edit'
   return tab
 }
 
@@ -148,19 +160,20 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   )
   const [drawerOpen, setDrawerOpen] = useState<boolean>(true)
   const [drawerWidth, setDrawerWidth] = useState<number>(DRAWER_DEFAULT)
-  const [timelineHeight, setTimelineHeight] = useState<number>(TIMELINE_DEFAULT)
+  const [userTimelineHeight, setUserTimelineHeight] = useState<number | undefined>(undefined)
+  const [viewportHeight, setViewportHeight] = useState<number>(900)
   const [timelineCollapsed, setTimelineCollapsed] = useState<boolean>(false)
   const [draggingV, setDraggingV] = useState<boolean>(false)
   const [draggingH, setDraggingH] = useState<boolean>(false)
 
-  const [mediaSubTab, setMediaSubTab] = useState<'files' | 'links'>('files')
   const [editSubTab, setEditSubTab] = useState<EditSubTab>('trim')
   const [stagePreview, setStagePreview] = useState<StagePreviewOverride>(null)
   const [captionsInitialTab, setCaptionsInitialTab] = useState<string | undefined>(
     initialTool?.inspectorTarget === 'kinetic-captions' ? 'Kinetic' : undefined,
   )
   const [exportInitialTab, setExportInitialTab] = useState<'export' | 'history'>('export')
-  const [audioHubInitialTab, setAudioHubInitialTab] = useState<'import' | 'record' | 'sfx' | undefined>(undefined)
+  const [localImages, setLocalImages] = useState<LocalImageAsset[]>([])
+  const [voiceoverToken, setVoiceoverToken] = useState<number>(0)
   const [masterVolume, setMasterVolume] = useState<number>(1)
 
   const [popup, modal] = useState<Popup>(null)
@@ -176,9 +189,14 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const [splitCompare, setSplitCompare] = useState(false)
   const [eraseId, erase] = useState('')
   const [titleDraft, setTitleDraft] = useState('')
-  const [commandInput, setCommandInput] = useState('')
+  const [theme, setTheme] = useState<QlipixTheme>('dark')
 
-  const commandRef = useRef<HTMLInputElement>(null)
+  const apiSnap = useSyncExternalStore(
+    apiKeyStore.subscribe,
+    apiKeyStore.getSnapshot,
+    apiKeyStore.getSnapshot,
+  )
+
   const viewerRef = useRef<HTMLElement>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLDivElement>(null)
@@ -186,29 +204,53 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const [isMobile, setIsMobile] = useState<boolean>(false)
 
   useEffect(() => {
+    void apiKeyStore.hydrate()
+    const stored = readStoredTheme()
+    setTheme(stored)
+    applyTheme(stored)
+  }, [])
+
+  const toggleTheme = () => {
+    const next: QlipixTheme = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    applyTheme(next)
+  }
+
+  const audioSnap = useSyncExternalStore(
+    audioEngineStore.subscribeUI,
+    audioEngineStore.getSnapshot,
+    audioEngineStore.getSnapshot,
+  )
+
+  useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)')
-    const sync = () => setIsMobile(mq.matches)
+    const sync = () => {
+      setIsMobile(mq.matches)
+      setViewportHeight(window.innerHeight || 900)
+    }
     sync()
     mq.addEventListener('change', sync)
+    window.addEventListener('resize', sync)
 
-    setDrawerWidth(readStoredNumber('flash-clip-drawer-width', DRAWER_DEFAULT, DRAWER_MIN, DRAWER_MAX))
+    setDrawerWidth(readStoredNumber('qlipix.drawerWidth', DRAWER_DEFAULT, DRAWER_MIN, DRAWER_MAX))
     const params = new URLSearchParams(window.location.search)
     const hasExplicitDrawer = Boolean(
       params.get('tool') || params.get('panel') || params.get('template') || window.location.hash === '#captions',
     )
     if (mq.matches) {
       setDrawerOpen(hasExplicitDrawer)
-      setTimelineHeight(176)
       setTimelineCollapsed(false)
     } else {
-      setDrawerOpen(readStoredBool('flash-clip-drawer-open', true))
-      setTimelineHeight(
-        readStoredNumber('flash-clip-timeline-height', TIMELINE_DEFAULT, TIMELINE_MIN, TIMELINE_MAX),
-      )
-      setTimelineCollapsed(readStoredBool('flash-clip-timeline-collapsed', false))
+      setDrawerOpen(readStoredBool('qlipix.drawerOpen', true))
+      const savedTl = readStoredNumber('qlipix.timelineHeight', 0, 0, TIMELINE_MAX)
+      if (savedTl >= TIMELINE_MIN) setUserTimelineHeight(savedTl)
+      setTimelineCollapsed(readStoredBool('qlipix.timelineCollapsed', false))
     }
 
-    return () => mq.removeEventListener('change', sync)
+    return () => {
+      mq.removeEventListener('change', sync)
+      window.removeEventListener('resize', sync)
+    }
   }, [])
 
   useEffect(() => {
@@ -283,7 +325,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const updateDrawerOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     setDrawerOpen((prev) => {
       const value = typeof next === 'function' ? next(prev) : next
-      writeStorage('flash-clip-drawer-open', String(value))
+      writeStorage('qlipix.drawerOpen', String(value))
       return value
     })
   }, [])
@@ -309,7 +351,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         multiTrackAudio: audioEngineStore.serialize(),
       })
       audioScheduler.scheduleRebuildIfPlaying()
-      setRailTab('Audio')
+      setRailTab('Media')
       updateDrawerOpen(true)
       toast('Detached video audio to dedicated timeline track.')
     } catch (err) {
@@ -342,7 +384,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         if (added > 0) {
           audioScheduler.scheduleRebuildIfPlaying()
           persistAudio()
-          setRailTab('Audio')
+          setRailTab('Media')
           updateDrawerOpen(true)
           toast(`Added ${added} audio track${added > 1 ? 's' : ''} at ${dropTimeSec.toFixed(1)}s.`)
         }
@@ -351,6 +393,49 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       }
     },
     [persistAudio, toast, updateDrawerOpen],
+  )
+
+  const handleUnifiedFiles = useCallback(
+    async (pickedFiles: File[]) => {
+      const videos: File[] = []
+      const audios: File[] = []
+      const imgs: File[] = []
+      for (const f of pickedFiles) {
+        const kind = categorizeMediaFile(f)
+        if (kind === 'video') videos.push(f)
+        else if (kind === 'audio') audios.push(f)
+        else if (kind === 'image') imgs.push(f)
+      }
+      if (videos.length) {
+        void m.importMedia(videos)
+      }
+      if (audios.length) {
+        await handleDropAudioFiles(audios, t)
+      }
+      if (imgs.length) {
+        const added: LocalImageAsset[] = []
+        for (const imgFile of imgs) {
+          const objUrl = URL.createObjectURL(imgFile)
+          const dims = await new Promise<{ width: number; height: number }>((resolve) => {
+            const el = new Image()
+            el.onload = () => resolve({ width: el.naturalWidth || 0, height: el.naturalHeight || 0 })
+            el.onerror = () => resolve({ width: 0, height: 0 })
+            el.src = objUrl
+          })
+          added.push({
+            id: 'img-' + crypto.randomUUID(),
+            name: imgFile.name,
+            url: objUrl,
+            width: dims.width,
+            height: dims.height,
+            bytes: imgFile.size,
+          })
+        }
+        setLocalImages((prev) => [...added, ...prev])
+        toast(`Added ${added.length} image${added.length > 1 ? 's' : ''} to Media.`)
+      }
+    },
+    [handleDropAudioFiles, m, t, toast],
   )
 
   const handleApplyLinkedVideoCuts = useCallback(
@@ -446,9 +531,9 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
 
   const handleOpenVoiceoverRecord = useCallback(() => {
     audioEngineStore.setSelectedClipId(null)
-    setAudioHubInitialTab('record')
-    setRailTab('Audio')
+    setRailTab('Media')
     updateDrawerOpen(true)
+    setVoiceoverToken((n) => n + 1)
   }, [updateDrawerOpen])
 
   const handleAddAudioTrack = useCallback(
@@ -475,7 +560,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const updateTimelineCollapsed = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     setTimelineCollapsed((prev) => {
       const value = typeof next === 'function' ? next(prev) : next
-      writeStorage('flash-clip-timeline-collapsed', String(value))
+      writeStorage('qlipix.timelineCollapsed', String(value))
       return value
     })
   }, [])
@@ -485,7 +570,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   }, [])
 
   const exitToHome = useCallback(() => {
-    if (!extension && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
       window.location.href = '/'
     }
   }, [])
@@ -507,14 +592,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         showExport('MP4', null, 'export')
         return
       }
-      if (nextTab === 'Downloads') {
-        setRailTab('Media')
-        setMediaSubTab('links')
-        updateDrawerOpen(true)
-        return
-      }
       if (nextTab === 'AI Clips') {
-        setRailTab('Director')
+        setRailTab('Captions')
         updateDrawerOpen(true)
         return
       }
@@ -528,41 +607,34 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const intentHandledRef = useRef(false)
 
   useEffect(() => {
-    if (extension && location.hash === '#youtube' && asset) {
-      modal('import')
-    }
-  }, [asset?.id])
-
-  useEffect(() => {
     function applyPillarParam(raw: string | null) {
       if (!raw) return false
       const key = raw.toLowerCase()
       const pillarMap: Record<string, RailTool> = {
-        director: 'Director',
-        ai: 'Director',
+        projects: 'Projects',
         timeline: 'Trim',
         trim: 'Trim',
         edit: 'Trim',
         visuals: 'Visuals',
         effects: 'Visuals',
-        frame: 'Frame',
+        frame: 'Trim',
         color: 'Color',
         captions: 'Captions',
         social: 'Social',
         overlays: 'Social',
-        audio: 'Audio',
-        export: 'Audio',
+        audio: 'Media',
+        export: 'Trim',
         media: 'Media',
-        clips: 'Clips',
+        clips: 'Trim',
       }
-      if (key === 'downloads') {
-        setRailTab('Media')
-        setMediaSubTab('links')
-        updateDrawerOpen(true)
+      if (key === 'settings' || key === 'byok') {
+        modal('settings')
         return true
       }
       const mapped = pillarMap[key]
       if (mapped) {
+        if (key === 'frame') setEditSubTab('frame')
+        else if (key === 'clips') setEditSubTab('clips')
         setRailTab(mapped)
         updateDrawerOpen(true)
         return true
@@ -602,10 +674,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       if (h === '#captions') {
         setCaptionsInitialTab('Style')
         openToolTab('Captions')
-      } else if (h === '#downloads') {
-        openToolTab('Downloads')
-      } else if (h === '#youtube') {
-        modal('import')
+      } else if (h === '#settings') {
+        modal('settings')
       }
     }
 
@@ -638,10 +708,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         modal('record')
       } else if (intent?.kind === 'files' && intent.files.length) {
         void ingest(intent.files)
-      } else if (intent?.kind === 'url' && intent.url) {
-        void ingest([intent.url])
-      } else if (params.get('url')) {
-        void ingest([params.get('url')!])
       } else if (intent?.kind === 'project') {
         if (intent.projectId === 'sample') void m.loadSample(false)
         else void m.open(intent.projectId).catch((err) => toast(String(err)))
@@ -827,7 +893,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   }, [showExport])
 
   const pick = () => files.current?.click()
-  const ingest = (items: (File | string)[]) => {
+  const ingest = (items: File[]) => {
     if (!items.length || m.busy) return
     video.current?.pause()
     enterEditor()
@@ -879,89 +945,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     toast(split ? 'Split into two clips.' : 'Saved to clips.')
   }
 
-  const runDirectorCommand = (raw: string) => {
-    const q = raw.trim().toLowerCase()
-    if (!q || !e || !asset) return
-    const parsed = parseLocalDirectorPrompt(raw, e, asset.info.duration)
-    if (parsed) {
-      m.patch(parsed.patch)
-      toast(`${parsed.summary} (Ctrl+Z to undo)`)
-      setCommandInput('')
-      return
-    }
-    if (q.includes('9:16') || q.includes('vertical') || q.includes('reel') || q.includes('short')) {
-      m.patch({ frame: { ...e.frame, ratio: '9:16', mode: 'Fill' } })
-      setRailTab('Frame')
-      updateDrawerOpen(true)
-      toast('Framed to 9:16 vertical.')
-    } else if (q.includes('16:9') || q.includes('landscape') || q.includes('wide')) {
-      m.patch({ frame: { ...e.frame, ratio: '16:9' } })
-      setRailTab('Frame')
-      updateDrawerOpen(true)
-      toast('Framed to 16:9.')
-    } else if (q.includes('1:1') || q.includes('square')) {
-      m.patch({ frame: { ...e.frame, ratio: '1:1', mode: 'Fill' } })
-      setRailTab('Frame')
-      updateDrawerOpen(true)
-      toast('Framed to 1:1 square.')
-    } else if (q.includes('kodak') || q.includes('film') || q.includes('cinema')) {
-      m.patch({ colorGrade: createColorPreset('kodak-500t') })
-      setRailTab('Color')
-      updateDrawerOpen(true)
-      toast('Applied Kodak 500T grade.')
-    } else if (q.includes('noir') || q.includes('b&w') || q.includes('mono')) {
-      m.patch({ colorGrade: createColorPreset('noir-tri-x') })
-      setRailTab('Color')
-      updateDrawerOpen(true)
-      toast('Applied Noir Tri-X grade.')
-    } else if (q.includes('teal') || q.includes('orange') || q.includes('fuji')) {
-      m.patch({ colorGrade: createColorPreset('fuji-2383') })
-      setRailTab('Color')
-      updateDrawerOpen(true)
-      toast('Applied Fuji 2383 grade.')
-    } else if (q.includes('color') || q.includes('lut') || q.includes('grade')) {
-      setRailTab('Color')
-      updateDrawerOpen(true)
-    } else if (q.includes('whip') || q.includes('ramp') || q.includes('speed')) {
-      m.patch({ speedRamp: createSpeedRampPreset('flash-whip') })
-      setRailTab('Trim')
-      updateDrawerOpen(true)
-      toast('Applied Flash Whip speed ramp.')
-    } else if (q.includes('slow')) {
-      m.patch({ speedRamp: createSpeedRampPreset('hero-slowmo') })
-      setRailTab('Trim')
-      updateDrawerOpen(true)
-      toast('Applied Hero Slow-Mo ramp.')
-    } else if (q.includes('split')) {
-      save(true)
-    } else if (q.includes('mute') || q.includes('unmute')) {
-      if (asset.info.audio) {
-        const nextMuted = q.includes('unmute') ? false : !e.muted
-        m.patch({ muted: nextMuted })
-        toast(nextMuted ? 'Audio muted.' : 'Audio unmuted.')
-      }
-    } else if (q.includes('caption') || q.includes('subtitle') || q.includes('transcribe')) {
-      setRailTab('Captions')
-      updateDrawerOpen(true)
-    } else if (q.includes('audio') || q.includes('beat') || q.includes('voice')) {
-      setRailTab('Audio')
-      updateDrawerOpen(true)
-    } else if (q.includes('export') || q.includes('render') || q.includes('4k')) {
-      showExport('MP4', null, 'export')
-    } else if (q.includes('reset')) {
-      m.patch({
-        colorGrade: DEFAULT_COLOR_GRADE,
-        frame: { ...e.frame, ratio: 'Original', zoom: 1, x: 0, y: 0 },
-      })
-      toast('Reset frame and color.')
-    } else {
-      setRailTab('Director')
-      updateDrawerOpen(true)
-      toast('Opened AI Director.')
-    }
-    setCommandInput('')
-    commandRef.current?.blur()
-  }
 
   const startVerticalResize = (ev: ReactPointerEvent<HTMLDivElement>) => {
     ev.preventDefault()
@@ -973,7 +956,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     const onMove = (moveEv: PointerEvent) => {
       const box = workspaceRef.current?.getBoundingClientRect()
       if (!box) return
-      const next = clamp(Math.round(moveEv.clientX - box.left - 52), DRAWER_MIN, DRAWER_MAX)
+      const next = clamp(Math.round(moveEv.clientX - box.left - 72), DRAWER_MIN, DRAWER_MAX)
       setDrawerWidth(next)
     }
     const onEnd = () => {
@@ -982,7 +965,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
       setDrawerWidth((w) => {
-        writeStorage('flash-clip-drawer-width', String(w))
+        writeStorage('qlipix.drawerWidth', String(w))
         return w
       })
     }
@@ -1001,17 +984,17 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     const onMove = (moveEv: PointerEvent) => {
       const box = mainRef.current?.getBoundingClientRect()
       if (!box) return
-      const maxH = Math.min(TIMELINE_MAX, Math.max(TIMELINE_MIN, Math.round(box.height * 0.58)))
+      const maxH = Math.min(TIMELINE_MAX, Math.max(TIMELINE_MIN, Math.round(box.height * 0.45)))
       const next = clamp(Math.round(box.bottom - moveEv.clientY), TIMELINE_MIN, maxH)
-      setTimelineHeight(next)
+      setUserTimelineHeight(next)
     }
     const onEnd = () => {
       setDraggingH(false)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
-      setTimelineHeight((h) => {
-        writeStorage('flash-clip-timeline-height', String(h))
+      setUserTimelineHeight((h) => {
+        if (typeof h === 'number') writeStorage('qlipix.timelineHeight', String(h))
         return h
       })
     }
@@ -1027,8 +1010,17 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       mod = ev.ctrlKey || ev.metaKey
     if (mod && k === 'k') {
       ev.preventDefault()
-      commandRef.current?.focus()
-      commandRef.current?.select()
+      modal('command')
+      return
+    }
+    if (mod && k === 'b') {
+      ev.preventDefault()
+      updateDrawerOpen((v) => !v)
+      return
+    }
+    if (mod && k === '\\') {
+      ev.preventDefault()
+      updateTimelineCollapsed((v) => !v)
       return
     }
     if (ev.target instanceof HTMLElement && ev.target.matches('input,textarea,select,[contenteditable]'))
@@ -1113,7 +1105,21 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
 
   if (!asset || !e) {
     return (
-      <main className="editor-shell">
+      <main
+        className="editor-shell"
+        onDragOver={(ev) => {
+          ev.preventDefault()
+          drag(true)
+        }}
+        onDragLeave={(ev) => {
+          if (!ev.relatedTarget) drag(false)
+        }}
+        onDrop={(ev) => {
+          ev.preventDefault()
+          drag(false)
+          ingest([...ev.dataTransfer.files])
+        }}
+      >
         {hiddenFileInput}
         <header className="editor-topbar">
           <div className="topbar-left">
@@ -1121,23 +1127,51 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
               <QlipixLogo size={18} />
             </a>
           </div>
-          <div />
-          <div />
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="topbar-theme-btn"
+              aria-label="Settings"
+              title="Settings · AI & API Keys"
+              onClick={() => modal('settings')}
+            >
+              <GearSix size={16} weight="bold" />
+            </button>
+            <button
+              type="button"
+              className="topbar-theme-btn"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? <Sun size={16} weight="bold" /> : <Moon size={16} weight="bold" />}
+            </button>
+          </div>
         </header>
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 16,
-          }}
-        >
-          <CircleNotch size={20} weight="regular" className="spin" />
-          <button type="button" className="secondary" onClick={pick}>
-            Open video
-          </button>
+        <div className="editor-empty-stage">
+          <div className={'editor-empty-dropzone' + (drop ? ' active' : '')}>
+            <button type="button" className="editor-empty-dropzone-trigger" onClick={pick}>
+              <UploadSimple size={26} weight="bold" />
+              <strong>Drop a video file or click to open</strong>
+              <span>100% local — your video never leaves your device.</span>
+            </button>
+            <div className="editor-empty-actions">
+              <button type="button" className="primary" onClick={pick}>
+                <UploadSimple size={15} weight="bold" />
+                Open video
+              </button>
+              <button type="button" className="secondary" onClick={() => void m.loadSample(false)}>
+                <PlayCircle size={15} weight="bold" />
+                Try sample clip
+              </button>
+            </div>
+          </div>
         </div>
+        <div className="timeline-empty-bar" role="button" tabIndex={0} onClick={pick}>
+          <UploadSimple size={15} weight="regular" />
+          <span>Drop a video, audio, or image file to start your timeline</span>
+        </div>
+        {popup === 'settings' && <SettingsModal close={() => modal(null)} toast={toast} />}
         {busyModal}
         {toastBanner}
       </main>
@@ -1158,7 +1192,22 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   }
 
   const exportJobs = m.jobs.filter((j) => j.source !== 'download')
-  const effectiveTimelineHeight = timelineCollapsed ? TIMELINE_COLLAPSED_HEIGHT : timelineHeight
+  const occupiedAudioTrackCount = audioSnap.tracks.filter((tr) =>
+    audioSnap.clips.some((cl) => cl.trackId === tr.id),
+  ).length
+  const timelineLayout = computeTimelineLayout(
+    {
+      hasVideo: Boolean(asset),
+      hasSocialOverlays: (e.socialOverlays?.length ?? 0) > 0,
+      hasCaptions: e.words.length > 0,
+      activeAudioTrackCount: occupiedAudioTrackCount,
+    },
+    viewportHeight,
+    userTimelineHeight,
+  )
+  const effectiveTimelineHeight = timelineCollapsed
+    ? TIMELINE_COLLAPSED_HEIGHT
+    : timelineLayout.recommendedHeight
 
   return (
     <main
@@ -1192,18 +1241,13 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             className="editor-brand-link"
             aria-label="Qlipix home"
             onClick={(ev) => {
-              if (!extension) {
-                ev.preventDefault()
-                video.current?.pause()
-                exitToHome()
-              }
+              ev.preventDefault()
+              video.current?.pause()
+              exitToHome()
             }}
           >
             <QlipixLogo size={18} />
           </a>
-          <span className="editor-crumb-sep" aria-hidden="true">
-            /
-          </span>
           <input
             type="text"
             aria-label="Project title"
@@ -1225,103 +1269,87 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
           />
         </div>
 
-        <form
-          className="topbar-command"
-          onSubmit={(ev) => {
-            ev.preventDefault()
-            runDirectorCommand(commandInput)
-          }}
-        >
-          <TerminalWindow size={15} weight="regular" color="#7E8890" />
-          <input
-            ref={commandRef}
-            type="text"
-            aria-label="Ask AI to edit"
-            placeholder="Ask AI to edit..."
-            value={commandInput}
-            onChange={(ev) => setCommandInput(ev.target.value)}
-            onKeyDown={(ev) => {
-              if (ev.key === 'Escape') {
-                setCommandInput('')
-                ev.currentTarget.blur()
-              }
-            }}
-          />
-          <kbd>⌘K</kbd>
-        </form>
-
         <div className="topbar-right">
-          <Icon
-            label="Toggle drawer (\)"
-            on={drawerOpen}
-            onClick={() => updateDrawerOpen((v) => !v)}
+          <button
+            type="button"
+            className="topbar-theme-btn"
+            aria-label="Settings"
+            title="Settings · AI & API Keys"
+            onClick={() => modal('settings')}
           >
-            <SidebarSimple
-              size={18}
-              weight={drawerOpen ? 'duotone' : 'regular'}
-              color={drawerOpen ? '#F1F4F6' : '#7E8890'}
-            />
-          </Icon>
-          <Icon
-            label="Toggle timeline (T)"
-            on={!timelineCollapsed}
-            onClick={() => updateTimelineCollapsed((v) => !v)}
+            <GearSix size={16} weight="bold" />
+          </button>
+          <button
+            type="button"
+            className="topbar-theme-btn"
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            onClick={toggleTheme}
           >
-            <Rows
-              size={18}
-              weight={!timelineCollapsed ? 'duotone' : 'regular'}
-              color={!timelineCollapsed ? '#F1F4F6' : '#7E8890'}
-            />
-          </Icon>
-          <Icon label="Workspace & shortcuts" onClick={() => modal('command')}>
-            <Key size={18} weight="regular" color="#7E8890" />
-          </Icon>
-          <button type="button" className="topbar-ghost-btn" onClick={() => modal('import')}>
-            <Plus size={15} weight="regular" />
-            Import
+            {theme === 'dark' ? <Sun size={16} weight="bold" /> : <Moon size={16} weight="bold" />}
           </button>
           <button
             type="button"
             className="topbar-export-btn"
             onClick={() => showExport('MP4', null, 'export')}
           >
-            <Export size={15} weight="regular" />
+            <Export size={16} weight="bold" />
             Export
           </button>
         </div>
       </header>
 
-      <div className="editor-workspace" ref={workspaceRef}>
-        <nav className="editor-rail" aria-label="Tools">
-          {RAIL_TOOLS.map(({ id, label, icon: Glyph }) => {
-            const isEditGroup = id === 'Trim' && (railTab === 'Trim' || railTab === 'Frame' || railTab === 'Clips')
-            const active = drawerOpen && (railTab === id || isEditGroup)
-            return (
+      {apiSnap.lastFailover && (
+        <div className="failover-notice" role="status">
+          <span>{apiSnap.lastFailover.message}</span>
+          <div className="failover-notice-actions">
+            {(apiSnap.lastFailover.kind === 'all-failed' || apiSnap.lastFailover.localFallback) && (
               <button
-                key={id}
                 type="button"
-                className={'editor-rail-btn' + (active ? ' current' : '')}
-                aria-expanded={active}
-                aria-controls="editor-drawer"
-                title={label}
+                className="failover-notice-btn"
                 onClick={() => {
-                  if (active) {
-                    updateDrawerOpen(false)
-                  } else {
-                    setRailTab(id)
-                    updateDrawerOpen(true)
-                  }
+                  modal('settings')
+                  apiKeyStore.setFailoverNotice(null)
                 }}
               >
-                <Glyph
-                  size={18}
-                  weight={active ? 'duotone' : 'regular'}
-                  color={active ? '#F1F4F6' : '#7E8890'}
-                />
-                <span>{label}</span>
+                Open Settings
               </button>
-            )
-          })}
+            )}
+            <Icon label="Dismiss notice" onClick={() => apiKeyStore.setFailoverNotice(null)}>
+              <X size={14} weight="bold" />
+            </Icon>
+          </div>
+        </div>
+      )}
+
+      <div className="editor-workspace" ref={workspaceRef}>
+        <nav className="editor-rail" aria-label="Tools">
+          <div className="editor-rail-top">
+            {RAIL_TOOLS.map(({ id, label, icon: Glyph }) => {
+              const active = drawerOpen && railTab === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={'editor-rail-btn' + (active ? ' current' : '')}
+                  aria-expanded={active}
+                  aria-controls="editor-drawer"
+                  title={label}
+                  onClick={() => {
+                    if (active) {
+                      updateDrawerOpen(false)
+                    } else {
+                      setRailTab(id)
+                      updateDrawerOpen(true)
+                    }
+                  }}
+                >
+                  <Glyph size={20} weight="bold" />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
+          </div>
         </nav>
 
         {isMobile && drawerOpen && (
@@ -1354,76 +1382,79 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
               </button>
             </div>
           )}
+          {!isMobile && (
+            <div className="drawer-header-bar">
+              <h2 className="drawer-header-title">{getDrawerTitle(railTab)}</h2>
+              <button
+                type="button"
+                className="ghost-icon-btn"
+                aria-label="Collapse panel (⌘B)"
+                title="Collapse panel (⌘B)"
+                onClick={() => updateDrawerOpen(false)}
+              >
+                <CaretLeft size={15} weight="bold" />
+              </button>
+            </div>
+          )}
           <div className="editor-drawer-inner">
-            {railTab === 'Media' && (
-              <>
-                <div className="panel-head">
-                  <h2>Media</h2>
-                </div>
-                <div className="tabs">
-                  <button
-                    type="button"
-                    aria-pressed={mediaSubTab === 'files'}
-                    className={mediaSubTab === 'files' ? 'on' : ''}
-                    onClick={() => setMediaSubTab('files')}
-                  >
-                    Files
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={mediaSubTab === 'links'}
-                    className={mediaSubTab === 'links' ? 'on' : ''}
-                    onClick={() => setMediaSubTab('links')}
-                  >
-                    Links
-                  </button>
-                </div>
-                {mediaSubTab === 'files' ? (
-                  <Media
-                    c={c}
-                    projects={m.projects}
-                    pick={pick}
-                    open={(id) => {
-                      video.current?.pause()
-                      m.open(id)
-                        .then(() => setRailTab('Trim'))
-                        .catch((err) => toast(String(err)))
-                    }}
-                    erase={(id) => {
-                      erase(id)
-                      modal('delete')
-                    }}
-                  />
-                ) : (
-                  <Downloads
-                    work={m.work}
-                    c={c}
-                    ingest={ingest}
-                    jobs={m.jobs}
-                    erase={m.removeJob}
-                    refresh={m.refresh}
-                  />
-                )}
-              </>
+            {railTab === 'Projects' && (
+              <ProjectsPanel
+                projects={m.projects}
+                currentId={asset.id}
+                onOpen={(id) => {
+                  video.current?.pause()
+                  m.open(id)
+                    .then(() => setRailTab('Trim'))
+                    .catch((err) => toast(String(err)))
+                }}
+                onNewProject={pick}
+                onRename={(id, nextBase) => m.renameProject(id, nextBase)}
+                onDuplicate={(id) => m.duplicateProject(id)}
+                onDelete={(id) => {
+                  erase(id)
+                  modal('delete')
+                }}
+              />
             )}
 
-            {(railTab === 'Trim' || railTab === 'Frame' || railTab === 'Clips') && (
+            {railTab === 'Media' && (
+              <UnifiedMediaPanel
+                c={c}
+                projects={m.projects}
+                images={localImages}
+                onOpenProject={(id) => {
+                  video.current?.pause()
+                  m.open(id)
+                    .then(() => setRailTab('Trim'))
+                    .catch((err) => toast(String(err)))
+                }}
+                onFilesSelected={handleUnifiedFiles}
+                onRemoveImage={(id) => {
+                  setLocalImages((prev) => {
+                    const found = prev.find((img) => img.id === id)
+                    if (found) URL.revokeObjectURL(found.url)
+                    return prev.filter((img) => img.id !== id)
+                  })
+                }}
+                onDetachVideoAudio={handleDetachVideoAudio}
+                onPersistAudio={persistAudio}
+                onApplyLinkedVideoCuts={handleApplyLinkedVideoCuts}
+                onRecordScreen={() => modal('record')}
+                autoStartVoiceoverToken={voiceoverToken}
+              />
+            )}
+
+            {railTab === 'Trim' && (
               <Trim
                 c={c}
                 mark={mark}
                 add={() => save(false)}
                 preview={previewRange}
                 projects={m.projects}
-                subTab={
-                  railTab === 'Frame'
-                    ? 'frame'
-                    : railTab === 'Clips'
-                      ? 'clips'
-                      : editSubTab
-                }
+                subTab={editSubTab}
                 onSubTab={(next) => {
                   setEditSubTab(next)
-                  setRailTab(next === 'frame' ? 'Frame' : next === 'clips' ? 'Clips' : 'Trim')
+                  setRailTab('Trim')
                 }}
               />
             )}
@@ -1457,47 +1488,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
                 }
               />
             )}
-
-            {railTab === 'Audio' && (
-              <>
-                <div className="panel-head">
-                  <h2>Audio</h2>
-                  {asset.info.audio && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      style={{ height: 24, padding: '0 8px', fontSize: 11 }}
-                      onClick={() => showExport('M4A')}
-                    >
-                      Export M4A
-                    </button>
-                  )}
-                </div>
-                <AudioHubPanel
-                  playhead={t}
-                  hasVideoAudio={asset.info.audio}
-                  videoMuted={e.muted}
-                  initialTab={audioHubInitialTab}
-                  onDetachVideoAudio={handleDetachVideoAudio}
-                  onPersistAudio={persistAudio}
-                  onApplyLinkedVideoCuts={handleApplyLinkedVideoCuts}
-                  toast={toast}
-                />
-              </>
-            )}
-
-            {railTab === 'Director' && (
-              <DirectorPanel
-                c={c}
-                file={m.getFile}
-                work={m.work}
-                onDone={() => {
-                  setEditSubTab('clips')
-                  setRailTab('Clips')
-                }}
-                onRunCommand={runDirectorCommand}
-              />
-            )}
           </div>
         </aside>
 
@@ -1510,7 +1500,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             onPointerDown={startVerticalResize}
             onDoubleClick={() => {
               setDrawerWidth(DRAWER_DEFAULT)
-              writeStorage('flash-clip-drawer-width', String(DRAWER_DEFAULT))
+              writeStorage('qlipix.drawerWidth', String(DRAWER_DEFAULT))
             }}
           />
         )}
@@ -1551,6 +1541,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             muted={e.muted}
             hasAudio={asset.info.audio}
             masterVolume={masterVolume}
+            timelineCollapsed={timelineCollapsed}
+            onToggleTimeline={() => updateTimelineCollapsed((v) => !v)}
             onTogglePlay={toggle}
             onStepFrame={(dir) => step(dir)}
             onCycleSpeed={cycleSpeed}
@@ -1567,8 +1559,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             onPointerDown={startHorizontalResize}
             onDoubleClick={() => {
               updateTimelineCollapsed(false)
-              setTimelineHeight(TIMELINE_DEFAULT)
-              writeStorage('flash-clip-timeline-height', String(TIMELINE_DEFAULT))
+              setUserTimelineHeight(undefined)
+              writeStorage('qlipix.timelineHeight', '')
             }}
           />
 
@@ -1594,7 +1586,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             }}
             onSelectAudioClip={(clipId) => {
               audioEngineStore.setSelectedClipId(clipId)
-              setRailTab('Audio')
+              setRailTab('Media')
               updateDrawerOpen(true)
             }}
             onOpenCaptions={() => {
@@ -1611,7 +1603,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       {popup === 'import' && (
         <ImportDialog
           c={c}
-          submit={(url) => ingest([url])}
           pick={pick}
           record={() => modal('record')}
         />
@@ -1640,7 +1631,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       )}
 
       {popup === 'record' && <Record c={c} importFile={(f) => ingest([f])} />}
-      {(popup === 'command' || popup === 'help' || popup === 'settings') && <CommandMenu c={c} />}
+      {popup === 'settings' && <SettingsModal close={() => modal(null)} toast={toast} />}
+      {(popup === 'command' || popup === 'help') && <CommandMenu c={c} />}
 
       {popup === 'delete' && (
         <Modal close={() => modal(null)} title="Delete project?">
@@ -1674,7 +1666,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             className="secondary"
             onClick={() =>
               download(
-                new Blob([JSON.stringify(e, null, 2)], { type: 'application/json' }),
+                new Blob([JSON.stringify(sanitizeEditForExport(e), null, 2)], { type: 'application/json' }),
                 basename(asset.name) + '.flash.json',
               )
             }
@@ -1693,6 +1685,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         </section>
       )}
 
+      <TranscriptionProgressPopover />
       {toastBanner}
     </main>
   )

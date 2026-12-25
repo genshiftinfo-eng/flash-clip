@@ -5,16 +5,14 @@ import {
   ArrowRight,
   CaretDown,
   ClosedCaptioning,
-  Lightning,
   Microphone,
   Scissors,
   SlidersHorizontal,
   Stack,
-  TerminalWindow,
   Waveform,
 } from '@phosphor-icons/react'
 
-type PillarId = 'director' | 'timeline' | 'visuals' | 'color' | 'captions' | 'audio'
+type PillarId = 'timeline' | 'visuals' | 'color' | 'captions' | 'audio'
 
 interface CapabilityItem {
   title: string
@@ -25,34 +23,12 @@ interface PillarDef {
   id: PillarId
   tabLabel: string
   title: string
-  icon: typeof Lightning
+  icon: typeof Scissors
   items: CapabilityItem[]
   fullSpecs: string[]
 }
 
 const PILLARS: readonly PillarDef[] = [
-  {
-    id: 'director',
-    tabLabel: 'AI Director',
-    title: 'Direct edits in plain language',
-    icon: Lightning,
-    items: [
-      { title: 'Edit by Prompt', cue: '1-step Ctrl+Z undo' },
-      { title: 'Viral Clip Finder', cue: 'Long-to-short highlights' },
-      { title: 'Script-to-Video', cue: 'Rough cut assembly' },
-      { title: 'AI Dubbing & Translation', cue: 'Synced voice tracks' },
-      { title: 'Free BYOK', cue: 'Groq, Gemini, OpenRouter' },
-      { title: '1-Click Workflows', cue: 'Reusable prompt chains' },
-    ],
-    fullSpecs: [
-      'Natural-language Edit-by-Prompt',
-      'Script-to-Video Assembly',
-      'Long-to-Short Viral Clips & Auto Highlights',
-      'AI Video Translator & Audio Dubbing',
-      'Saved Prompt Workflows',
-      'Free BYOK (Groq, Gemini, OpenRouter) + Paid Slot',
-    ],
-  },
   {
     id: 'timeline',
     tabLabel: 'Timeline',
@@ -110,7 +86,7 @@ const PILLARS: readonly PillarDef[] = [
       { title: '.cube LUTs & 24 Looks', cue: 'WebGL2 3D interpolation' },
       { title: '41 Filters & Halation', cue: 'Analog film bloom' },
       { title: 'Live Video Scopes', cue: 'Waveform, Parade, Vector' },
-      { title: 'Prompt-to-Grade', cue: 'Writes editable sliders' },
+      { title: 'Before / After Wipe', cue: 'Real-time split compare' },
     ],
     fullSpecs: [
       'Exposure, Contrast, Saturation, Temp & Tint',
@@ -118,7 +94,7 @@ const PILLARS: readonly PillarDef[] = [
       'RGB & Luma Curves',
       '.cube 3D LUT Import + 24 Looks + 41 Filters',
       'Live Waveform, Parade, Vectorscope & Histogram',
-      'Natural-Language Prompt-to-Grade Shaders',
+      'Real-Time Before / After Split Compare',
     ],
   },
   {
@@ -172,44 +148,6 @@ const SCOPE_BARS = [32, 48, 66, 74, 58, 84, 90, 68, 52, 78, 86, 60, 44, 72, 64, 
 const AUDIO_WAVE = [22, 42, 76, 54, 92, 68, 34, 60, 84, 48, 72, 96, 62, 40, 78, 52, 66, 30]
 
 function PillarPreview({ id }: { id: PillarId }) {
-  if (id === 'director') {
-    return (
-      <div className="ql-pillar-preview-inner">
-        <div className="ql-prev-bar">
-          <TerminalWindow size={15} weight="duotone" color="#F1F4F6" />
-          <span>Cut dead air, reframe 9:16, apply warm 35mm grade</span>
-          <span className="ql-mock-kbd">⌘K</span>
-        </div>
-        <div className="ql-prev-tags">
-          <span>6 pauses trimmed</span>
-          <span>9:16 subject lock</span>
-          <span>35mm LUT · 74%</span>
-        </div>
-        <div className="ql-prev-tracks">
-          <div className="ql-prev-track">
-            <span className="ql-prev-seg is-blue" style={{ width: '36%' }}>
-              V1 · Hook
-            </span>
-            <span className="ql-prev-seg is-blue" style={{ width: '28%' }}>
-              V1 · Orbit
-            </span>
-            <span className="ql-prev-seg" style={{ width: '30%' }}>
-              V1 · Outro
-            </span>
-          </div>
-          <div className="ql-prev-track">
-            <span className="ql-prev-seg is-green" style={{ width: '48%' }}>
-              CC · Spotlight captions
-            </span>
-            <span className="ql-prev-seg is-green" style={{ width: '44%' }}>
-              CC · Auto synced
-            </span>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   if (id === 'timeline') {
     return (
       <div className="ql-pillar-preview-inner">
@@ -353,7 +291,7 @@ function PillarPreview({ id }: { id: PillarId }) {
 }
 
 export function FeaturesShowcase() {
-  const [activeId, setActiveId] = useState<PillarId>('director')
+  const [activeId, setActiveId] = useState<PillarId>('timeline')
   const [expanded, setExpanded] = useState(false)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
 
@@ -378,7 +316,7 @@ export function FeaturesShowcase() {
     <section id="features" className="ql-features-section" aria-labelledby="features-heading">
       <div className="ql-features-head">
         <p className="ql-features-eyebrow">Everything a modern studio needs.</p>
-        <h2 id="features-heading">AI does the heavy lift. You keep full control.</h2>
+        <h2 id="features-heading">Local speed. Full editorial control.</h2>
       </div>
 
       <div className="ql-pillar-tabs" role="tablist" aria-label="Qlipix studio pillars">

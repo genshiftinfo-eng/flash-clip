@@ -13,11 +13,11 @@ const FREE_ITEMS = [
 ]
 
 const PRO_ITEMS = [
-  'Everything in Free (BYOK)',
-  'Built-in Qlipix AI Director credits (no API keys)',
+  'Everything in Free (Local + BYOK)',
+  'Hosted fast transcription & highlight credits (optional)',
   'Encrypted cross-device project sync',
   'Team caption brand kits & custom LUT libraries',
-  'Priority feature releases & early AI models',
+  'Priority feature releases & broadcast templates',
 ]
 
 export function PricingView() {
@@ -90,7 +90,7 @@ export function PricingView() {
               <div className="ql-pricing-price">
                 $9 <span>/ mo</span>
               </div>
-              <p className="ql-pricing-sub">Billed yearly. Built-in AI Director credits and sync.</p>
+              <p className="ql-pricing-sub">Billed yearly. Optional cloud sync and brand kits.</p>
             </div>
 
             <ul className="ql-pricing-list">

@@ -199,35 +199,69 @@ export function Viewer({
   useEffect(() => {
     const el = glCanvas.current
     if (!el) return
-    const comp = WebGL2Compositor.create(el)
-    if (!comp) {
-      setGlActive(false)
-      return
+    let wasPlayingOnHide = false
+
+    const mountCompositor = () => {
+      if (compositorRef.current) return
+      try {
+        const comp = WebGL2Compositor.create(el)
+        if (!comp) {
+          setGlActive(false)
+          return
+        }
+        compositorRef.current = comp
+        lastLutKeyRef.current = ''
+        setGlActive(true)
+        setLutVersion((v) => v + 1)
+      } catch {
+        setGlActive(false)
+      }
     }
-    compositorRef.current = comp
-    setGlActive(true)
+
+    const teardownCompositor = () => {
+      compositorRef.current?.dispose()
+      compositorRef.current = null
+      lastLutKeyRef.current = ''
+      setGlActive(false)
+      setGlPainted(false)
+    }
+
+    mountCompositor()
+
     const onLost = (ev: Event) => {
       ev.preventDefault()
       setGlActive(false)
       setGlPainted(false)
     }
     const onRestored = () => {
-      const rebuilt = WebGL2Compositor.create(el)
-      compositorRef.current = rebuilt
-      setGlActive(Boolean(rebuilt))
-      setGlPainted(false)
+      teardownCompositor()
+      mountCompositor()
     }
+    const onVisibilityChange = () => {
+      const v = video.current
+      if (document.hidden) {
+        wasPlayingOnHide = Boolean(v && !v.paused)
+        if (v && !v.paused) v.pause()
+        teardownCompositor()
+      } else {
+        mountCompositor()
+        if (wasPlayingOnHide && v && v.paused) {
+          wasPlayingOnHide = false
+          void v.play().catch(() => {})
+        }
+      }
+    }
+
     el.addEventListener('webglcontextlost', onLost)
     el.addEventListener('webglcontextrestored', onRestored)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       el.removeEventListener('webglcontextlost', onLost)
       el.removeEventListener('webglcontextrestored', onRestored)
-      compositorRef.current?.dispose()
-      compositorRef.current = null
-      setGlActive(false)
-      setGlPainted(false)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      teardownCompositor()
     }
-  }, [])
+  }, [video])
 
   useEffect(() => {
     const v = video.current
@@ -324,10 +358,14 @@ export function Viewer({
           splitWipe: layout.splitWipe,
           timeSec: v.currentTime || layout.timeSec,
         })
-        if (ok && (v.readyState >= 2 || layout.alphaPreview)) {
-          setGlPainted((p) => (p ? p : true))
+        if (ok) {
+          if (v.readyState >= 2 || layout.alphaPreview) {
+            setGlPainted((p) => (p ? p : true))
+          }
+          return
         }
-        return
+        // WebGL2 render failed -> cleanly fall through to 2D Canvas so frames never render blank
+        setGlPainted(false)
       }
 
       // Clean 2D canvas fallback when WebGL2 is unavailable

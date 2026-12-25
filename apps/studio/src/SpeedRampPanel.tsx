@@ -188,12 +188,6 @@ export function SpeedRampPanel({ c }: { c: Controls }) {
                 addPointAt(ev.clientX, ev.clientY)
               }}
             >
-              <defs>
-                <linearGradient id="speedAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.16" />
-                  <stop offset="100%" stopColor="#ffffff" stopOpacity="0.01" />
-                </linearGradient>
-              </defs>
               {GRID_SPEEDS.map((spd) => {
                 const y = toSvgY(spd)
                 return (
@@ -203,7 +197,7 @@ export function SpeedRampPanel({ c }: { c: Controls }) {
                       y1={y}
                       x2={PAD_L + PLOT_W}
                       y2={y}
-                      stroke={spd === 1 ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.08)'}
+                      stroke={spd === 1 ? 'var(--border-interactive)' : 'var(--border-subtle)'}
                       strokeDasharray={spd === 1 ? '3 3' : undefined}
                       strokeWidth="1"
                     />
@@ -219,15 +213,15 @@ export function SpeedRampPanel({ c }: { c: Controls }) {
                 y1={PAD_T}
                 x2={toSvgX(normPlayhead)}
                 y2={PAD_T + PLOT_H}
-                stroke="rgba(255,255,255,0.35)"
+                stroke="var(--text-muted)"
                 strokeWidth="1"
               />
 
-              <path d={areaPath} fill="url(#speedAreaGrad)" />
+              <path d={areaPath} fill="var(--bg-control)" fillOpacity="0.6" />
               <path
                 d={curvePath}
                 fill="none"
-                stroke="#e8ecee"
+                stroke="var(--text-primary)"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -237,7 +231,7 @@ export function SpeedRampPanel({ c }: { c: Controls }) {
                 cx={toSvgX(normPlayhead)}
                 cy={toSvgY(liveSpeed)}
                 r="3"
-                fill="#8e9a9f"
+                fill="var(--text-secondary)"
                 pointerEvents="none"
               />
 

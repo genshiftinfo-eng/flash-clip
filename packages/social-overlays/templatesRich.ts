@@ -672,14 +672,14 @@ export const RICH_TEMPLATES: SocialTemplate[] = [
       ctx.textBaseline = 'middle'
       ctx.font = `700 15px ${font}`
       ctx.fillStyle = pal.ink
-      const nameTxt = truncateText(ctx, props.displayName || 'Alex Rivera', w - 160)
+      const nameTxt = truncateText(ctx, props.displayName || 'Your Name', w - 160)
       ctx.fillText(nameTxt, 82, 40)
       if (props.verified) {
         drawVerifiedBadge(ctx, 82 + ctx.measureText(nameTxt).width + 10, 40, 14.5, '#1D9BF0')
       }
       ctx.font = `500 12.5px ${font}`
       ctx.fillStyle = pal.muted
-      ctx.fillText(truncateText(ctx, props.handle || '@alexrivera', w - 140), 82, 58)
+      ctx.fillText(truncateText(ctx, props.handle || '@handle', w - 140), 82, 58)
 
       ctx.font = `500 14.5px ${font}`
       ctx.fillStyle = pal.ink
@@ -1058,7 +1058,7 @@ export const RICH_TEMPLATES: SocialTemplate[] = [
       ctx.textBaseline = 'middle'
       ctx.font = `700 13.5px ${font}`
       ctx.fillStyle = pal.muted
-      ctx.fillText(truncateText(ctx, props.handle || '@alexrivera', w - 96), 74, 44)
+      ctx.fillText(truncateText(ctx, props.handle || '@handle', w - 96), 74, 44)
 
       ctx.font = `700 16.5px ${font}`
       const lines = wrapLines(ctx, props.bioText || '', w - 58, 3)

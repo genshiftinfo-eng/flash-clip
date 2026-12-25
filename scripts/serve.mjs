@@ -3,8 +3,6 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { existsSync, openSync, closeSync, createReadStream, fstatSync, realpathSync } from 'node:fs'
 import { resolve, extname, sep, basename } from 'node:path'
-import { localMedia } from './local-media.mjs'
-const media = localMedia()
 const root = realpathSync(process.env.ROOT || 'apps/studio/out')
 const releases = resolve('dist/delivery')
 const assetStage = resolve('.assets-stage')
@@ -25,14 +23,12 @@ const types = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json',
   '.zip': 'application/zip',
-  '.m3u8': 'application/vnd.apple.mpegurl',
   '.opus': 'audio/ogg; codecs=opus',
   '.smcube': 'application/octet-stream',
   '.webp': 'image/webp',
   '.lottie': 'application/zip',
 }
 const server = createServer((req, res) => {
-  if (media && req.url === '/_local/media') return void media(req, res)
   let fd
   function finish(status, msg = '') {
     res.writeHead(status)
@@ -72,7 +68,7 @@ const server = createServer((req, res) => {
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' " +
           hashes.join(' ') +
           "; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self' http: https: blob:" +
-          (!media && existsSync(releases) ? '' : "; frame-ancestors 'none'"),
+          (existsSync(releases) ? '' : "; frame-ancestors 'none'"),
       )
     }
     const part = url.searchParams.get('part')
@@ -128,6 +124,6 @@ const server = createServer((req, res) => {
 })
 server.listen(
   Number(process.env.PORT || 3000),
-  media ? '127.0.0.1' : process.env.BIND || (existsSync(releases) ? '0.0.0.0' : '127.0.0.1'),
+  process.env.BIND || (existsSync(releases) ? '0.0.0.0' : '127.0.0.1'),
   () => console.log('Flash Clip Studio ready'),
 )
