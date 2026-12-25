@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "totalCount": 10,
+  "items": [
+    {
+      "id": "vox-lower-third",
+      "name": "Vox Editorial Lower Third",
+      "category": "Lower Third",
+      "source": "opus-motion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/vox-lower-third.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "apple-clean-lower-third",
+      "name": "Minimalist Slate Lower Third",
+      "category": "Lower Third",
+      "source": "givemotion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/apple-clean-lower-third.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "vox-stat-counter",
+      "name": "Vox Stat Counter",
+      "category": "Stat Counter",
+      "source": "opus-motion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/vox-stat-counter.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "opus-growth-kpi",
+      "name": "KPI Metric Counter",
+      "category": "Stat Counter",
+      "source": "opus-motion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/opus-growth-kpi.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "opus-word-slam",
+      "name": "Word Slam Hook",
+      "category": "Word Slam",
+      "source": "opus-motion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/opus-word-slam.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "givemotion-chapter-card",
+      "name": "Chapter Title Card",
+      "category": "Word Slam",
+      "source": "givemotion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/givemotion-chapter-card.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "opus-bar-chart",
+      "name": "Animated Bar Chart",
+      "category": "Data Chart",
+      "source": "opus-motion",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/opus-bar-chart.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "mc-timeline-callout",
+      "name": "Documentary Timeline Callout",
+      "category": "Documentary",
+      "source": "motion-canvas",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/mc-timeline-callout.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "mc-map-pin-callout",
+      "name": "Map Coordinate Callout",
+      "category": "Map Callout",
+      "source": "motion-canvas",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/mc-map-pin-callout.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    },
+    {
+      "id": "mc-diagram-node",
+      "name": "Camera-Rigged Diagram Node",
+      "category": "Documentary",
+      "source": "motion-canvas",
+      "license": "MIT",
+      "thumbPath": "templates/thumbs/mc-diagram-node.webp",
+      "params": [
+        "text",
+        "subtitle",
+        "accentColor",
+        "duration",
+        "position"
+      ]
+    }
+  ]
+}

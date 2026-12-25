@@ -105,6 +105,8 @@ export function KineticPanel({ c }: { c: Controls }) {
   const updateKinetic = (patch: Partial<KineticStyle>) => {
     set({
       captions: true,
+      motionPresetId: undefined,
+      motionPresetOverrides: undefined,
       kinetic: {
         ...kinetic,
         ...patch,
@@ -127,7 +129,13 @@ export function KineticPanel({ c }: { c: Controls }) {
           start: e.range.start,
           end: Math.min(e.range.end, Math.max(e.range.start + 3, e.range.start + 6)),
         })
-    set({ words: seededWords, captions: true, kinetic: next })
+    set({
+      words: seededWords,
+      captions: true,
+      motionPresetId: undefined,
+      motionPresetOverrides: undefined,
+      kinetic: next,
+    })
     const word = seededWords.find((w) => w.end > e.range.start && w.start < e.range.end)
     if (word && (active(seededWords, t) < 0 || t < e.range.start || t >= e.range.end)) {
       const startAt = Math.max(word.start, e.range.start)

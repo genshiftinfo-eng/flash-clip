@@ -326,37 +326,39 @@ export function MarketingHome() {
           <Reveal>
             <section className="ql-compare-section" aria-labelledby="compare-heading">
               <h2 id="compare-heading">Local speed, zero cloud tax.</h2>
-              <table className="ql-compare-table">
-                <thead>
-                  <tr>
-                    <th>Feature</th>
-                    <th>Qlipix</th>
-                    <th>Cloud Editors</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Upload wait</td>
-                    <td>0s (Instant)</td>
-                    <td>Minutes per GB</td>
-                  </tr>
-                  <tr>
-                    <td>Watermarks</td>
-                    <td>Never</td>
-                    <td>Paid tier only</td>
-                  </tr>
-                  <tr>
-                    <td>4K 60fps export</td>
-                    <td>Free</td>
-                    <td>$20+/mo</td>
-                  </tr>
-                  <tr>
-                    <td>AI access</td>
-                    <td>Free BYOK or $9/mo Pro</td>
-                    <td>Locked credits</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="ql-table-wrap">
+                <table className="ql-compare-table">
+                  <thead>
+                    <tr>
+                      <th>Feature</th>
+                      <th>Qlipix</th>
+                      <th>Cloud Editors</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Upload wait</td>
+                      <td>0s (Instant)</td>
+                      <td>Minutes per GB</td>
+                    </tr>
+                    <tr>
+                      <td>Watermarks</td>
+                      <td>Never</td>
+                      <td>Paid tier only</td>
+                    </tr>
+                    <tr>
+                      <td>4K 60fps export</td>
+                      <td>Free</td>
+                      <td>$20+/mo</td>
+                    </tr>
+                    <tr>
+                      <td>AI access</td>
+                      <td>Free BYOK or $9/mo Pro</td>
+                      <td>Locked credits</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </section>
           </Reveal>
         </div>

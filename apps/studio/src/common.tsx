@@ -11,12 +11,22 @@ export type Tool =
   | 'AI Clips'
   | 'Clips'
   | 'Frame'
+  | 'Visuals'
   | 'Color'
   | 'Audio'
   | 'Director'
   | 'Exports'
 
-export type RailTool = 'Media' | 'Trim' | 'Captions' | 'Clips' | 'Frame' | 'Color' | 'Audio' | 'Director'
+export type RailTool =
+  | 'Media'
+  | 'Trim'
+  | 'Captions'
+  | 'Clips'
+  | 'Frame'
+  | 'Visuals'
+  | 'Color'
+  | 'Audio'
+  | 'Director'
 
 export type Popup =
   | 'import'

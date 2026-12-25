@@ -310,6 +310,9 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
   gl.compileShader(shader)
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
     const log = gl.getShaderInfoLog(shader) || 'Unknown GLSL compile error'
+    if (typeof process !== 'undefined' && process.env.NODE_ENV !== 'production') {
+      console.error('[Qlipix WebGL2] Shader compile error:', log)
+    }
     gl.deleteShader(shader)
     throw new Error(log)
   }
@@ -332,6 +335,9 @@ function linkProgram(gl: WebGL2RenderingContext, vertSrc: string, fragSrc: strin
   gl.deleteShader(fs)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     const log = gl.getProgramInfoLog(program) || 'Unknown GLSL link error'
+    if (typeof process !== 'undefined' && process.env.NODE_ENV !== 'production') {
+      console.error('[Qlipix WebGL2] Program link error:', log)
+    }
     gl.deleteProgram(program)
     throw new Error(log)
   }
@@ -406,13 +412,16 @@ export class WebGL2Compositor {
       depth: false,
       stencil: false,
       premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     }) as WebGL2RenderingContext | null
     if (!gl) return null
     try {
       return new WebGL2Compositor(gl)
-    } catch {
+    } catch (err) {
+      if (typeof process !== 'undefined' && process.env.NODE_ENV !== 'production') {
+        console.error('[Qlipix WebGL2] Compositor initialization failed:', err)
+      }
       return null
     }
   }
@@ -632,6 +641,9 @@ export class WebGL2Compositor {
     try {
       if (source && !params.overlayOnly) {
         this.uploadSource(source)
+      }
+      if (!params.overlayOnly && !this.hasTexture) {
+        return false
       }
 
       const gl = this.gl

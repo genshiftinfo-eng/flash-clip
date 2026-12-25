@@ -2,6 +2,7 @@ import { PauseCuts } from './PauseCuts'
 import { SpeedRampPanel } from './SpeedRampPanel'
 import { AudioProPanel } from './AudioProPanel'
 import { LayerControls } from './Layer'
+import { EditMotionSection } from './KeyframeSection'
 import type { Work } from './useMedia'
 import { useState } from 'react'
 import {
@@ -170,15 +171,24 @@ export function SavedClips({
   )
 }
 
+export type EditSubTab = 'trim' | 'frame' | 'clips' | 'motion'
+
 export function Trim({
   c,
   add,
   mark,
+  preview,
+  projects,
+  subTab,
+  onSubTab,
 }: {
   c: Controls
   preview: (r: Range) => void
   add: () => void
   mark: (s: 'start' | 'end') => void
+  projects: Project[]
+  subTab: EditSubTab
+  onSubTab: (tab: EditSubTab) => void
 }) {
   const {
     asset: { info },
@@ -199,47 +209,86 @@ export function Trim({
     <>
       <div className="panel-head">
         <h2>Edit</h2>
-        <Icon label="Reset trim" onClick={() => select({ start: 0, end: info.duration })}>
+        <Icon
+          label={subTab === 'frame' ? 'Reset frame' : 'Reset trim'}
+          onClick={() => {
+            if (subTab === 'frame') {
+              set({ frame: initialFrame, title: '', layer: undefined })
+            } else {
+              select({ start: 0, end: info.duration })
+            }
+          }}
+        >
           <ArrowCounterClockwise size={15} weight="regular" />
         </Icon>
       </div>
 
-      <div className="panel-section">
-        <span className="section-title">Trim range</span>
-        {(['start', 'end'] as const).map((s) => (
-          <div className="scrub-time-row" key={s}>
-            <span className="scrub-time-label">{s === 'start' ? 'In' : 'Out'}</span>
-            <div className="scrub-time-right">
-              <Clock
-                label={s + ' time'}
-                value={r[s]}
-                min={s === 'start' ? 0 : Math.min(r.start + 1 / info.fps, info.duration)}
-                max={s === 'start' ? Math.max(0, r.end - 1 / info.fps) : info.duration}
-                onChange={(v) => change(s, v)}
-              />
-              <button
-                type="button"
-                className="scrub-tag-btn"
-                title={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
-                onClick={() => mark(s)}
-              >
-                {s === 'start' ? 'I' : 'O'}
-              </button>
-            </div>
-          </div>
+      <div className="ed-subtabs" role="tablist" aria-label="Edit tools">
+        {(
+          [
+            ['trim', 'Trim'],
+            ['frame', 'Frame'],
+            ['clips', 'Clips'],
+            ['motion', 'Motion'],
+          ] as [EditSubTab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={subTab === id}
+            className={'ed-subtab' + (subTab === id ? ' on' : '')}
+            onClick={() => onSubTab(id)}
+          >
+            {label}
+          </button>
         ))}
-        <div className="row duration">
-          <span>Duration</span>
-          <b>{time(r.end - r.start)}</b>
-        </div>
-        <button type="button" className="wide secondary" onClick={add}>
-          <Plus size={15} weight="regular" />
-          Save clip
-        </button>
       </div>
 
-      <PauseCuts c={c} />
-      <SpeedRampPanel c={c} />
+      {subTab === 'trim' && (
+        <>
+          <div className="panel-section">
+            <span className="section-title">Trim range</span>
+            {(['start', 'end'] as const).map((s) => (
+              <div className="scrub-time-row" key={s}>
+                <span className="scrub-time-label">{s === 'start' ? 'In' : 'Out'}</span>
+                <div className="scrub-time-right">
+                  <Clock
+                    label={s + ' time'}
+                    value={r[s]}
+                    min={s === 'start' ? 0 : Math.min(r.start + 1 / info.fps, info.duration)}
+                    max={s === 'start' ? Math.max(0, r.end - 1 / info.fps) : info.duration}
+                    onChange={(v) => change(s, v)}
+                  />
+                  <button
+                    type="button"
+                    className="scrub-tag-btn"
+                    title={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
+                    onClick={() => mark(s)}
+                  >
+                    {s === 'start' ? 'I' : 'O'}
+                  </button>
+                </div>
+              </div>
+            ))}
+            <div className="row duration">
+              <span>Duration</span>
+              <b>{time(r.end - r.start)}</b>
+            </div>
+            <button type="button" className="wide secondary" onClick={add}>
+              <Plus size={15} weight="regular" />
+              Save clip
+            </button>
+          </div>
+
+          <PauseCuts c={c} />
+          <SpeedRampPanel c={c} />
+        </>
+      )}
+
+      {subTab === 'frame' && <Frame projects={projects} c={c} embedded />}
+      {subTab === 'clips' && <SavedClips c={c} preview={preview} />}
+      {subTab === 'motion' && <EditMotionSection c={c} />}
     </>
   )
 }
@@ -247,9 +296,11 @@ export function Trim({
 export function Frame({
   c,
   projects,
+  embedded = false,
 }: {
   c: Controls
   projects: Project[]
+  embedded?: boolean
 }) {
   const { e, set } = c,
     f = e.frame
@@ -257,15 +308,17 @@ export function Frame({
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Frame</h2>
-        <Icon
-          label="Reset frame"
-          onClick={() => set({ frame: initialFrame, title: '', layer: undefined })}
-        >
-          <ArrowCounterClockwise size={15} weight="regular" />
-        </Icon>
-      </div>
+      {!embedded && (
+        <div className="panel-head">
+          <h2>Frame</h2>
+          <Icon
+            label="Reset frame"
+            onClick={() => set({ frame: initialFrame, title: '', layer: undefined })}
+          >
+            <ArrowCounterClockwise size={15} weight="regular" />
+          </Icon>
+        </div>
+      )}
 
       <div className="panel-section">
         <span className="section-title">Aspect ratio</span>

@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "totalCount": 8,
+  "items": [
+    {
+      "id": "inter",
+      "family": "Inter",
+      "weights": "100 900",
+      "bundledLocally": true,
+      "path": "fonts/inter-variable.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "anton",
+      "family": "Anton",
+      "weights": "400",
+      "bundledLocally": false,
+      "path": "fonts/anton.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "bebas-neue",
+      "family": "Bebas Neue",
+      "weights": "400",
+      "bundledLocally": false,
+      "path": "fonts/bebas-neue.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "oswald",
+      "family": "Oswald",
+      "weights": "200 700",
+      "bundledLocally": false,
+      "path": "fonts/oswald-variable.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "space-grotesk",
+      "family": "Space Grotesk",
+      "weights": "300 700",
+      "bundledLocally": false,
+      "path": "fonts/space-grotesk-variable.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "playfair-display",
+      "family": "Playfair Display",
+      "weights": "400 900",
+      "bundledLocally": false,
+      "path": "fonts/playfair-display-variable.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "noto-sans",
+      "family": "Noto Sans",
+      "weights": "100 900",
+      "bundledLocally": false,
+      "path": "fonts/noto-sans-variable.woff2",
+      "license": "OFL-1.1"
+    },
+    {
+      "id": "noto-nastaliq-urdu",
+      "family": "Noto Nastaliq Urdu",
+      "weights": "400 700",
+      "bundledLocally": false,
+      "path": "fonts/noto-nastaliq-urdu-variable.woff2",
+      "license": "OFL-1.1"
+    }
+  ]
+}

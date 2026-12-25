@@ -5,6 +5,7 @@
     "strict": true,
     "moduleResolution": "Bundler",
     "module": "ESNext",
+    "resolveJsonModule": true,
     "noEmit": true,
     "jsx": "react-jsx",
     "isolatedModules": true,

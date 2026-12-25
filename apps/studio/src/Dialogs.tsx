@@ -36,6 +36,7 @@ import {
 import { download, read, type Job } from '../../../packages/storage'
 import { Icon, Modal, Select, Slider, type Controls } from './common'
 import { extension, type ExportSettings } from './useMedia'
+import licensesManifest from '../../../packages/assets/manifests/licenses.json'
 
 const CLEAN_EXPORT_LABELS: Record<string, { name: string; meta: string }> = {
   '4k-60': { name: '4K 60', meta: '2160p · MP4' },
@@ -641,70 +642,106 @@ export function Record({ c, importFile }: { c: Controls; importFile: (f: File) =
 
 export function CommandMenu({ c }: { c: Controls }) {
   const input = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'shortcuts' | 'licenses'>('shortcuts')
   return (
     <Modal title="Workspace & Shortcuts" close={() => c.modal(null)}>
-      <div className="row">
-        <span className="section-title">Execution</span>
-        <span className="privacy-status">On device</span>
-      </div>
-      <div className="trim-fields">
+      <div className="tabs">
         <button
           type="button"
-          className="secondary wide"
-          onClick={() =>
-            download(
-              new Blob([JSON.stringify(c.e, null, 2)], { type: 'application/json' }),
-              basename(c.asset.name) + '.flash.json',
-            )
-          }
+          aria-pressed={tab === 'shortcuts'}
+          className={tab === 'shortcuts' ? 'on' : ''}
+          onClick={() => setTab('shortcuts')}
         >
-          <DownloadSimple size={15} weight="regular" />
-          Save edit list
+          Shortcuts
         </button>
-        <button type="button" className="secondary wide" onClick={() => input.current?.click()}>
-          <UploadSimple size={15} weight="regular" />
-          Load edit list
+        <button
+          type="button"
+          aria-pressed={tab === 'licenses'}
+          className={tab === 'licenses' ? 'on' : ''}
+          onClick={() => setTab('licenses')}
+        >
+          Licenses
         </button>
       </div>
-      <input
-        type="file"
-        accept=".json"
-        hidden
-        ref={input}
-        onChange={async (ev) => {
-          const f = ev.target.files?.[0]
-          if (f)
-            try {
-              const edit = readEdit(await f.text(), c.asset.info.duration)
-              c.set({ ...edit, layer: edit.layer })
-              c.modal(null)
-            } catch {
-              c.modal(null)
-              c.toast('Invalid edit list.')
-            }
-        }}
-      />
-      <span className="section-title">Shortcuts</span>
-      <div className="panel-section">
-        {Object.entries({
-          'Play / Pause': 'Space',
-          'Step frame': '← / →',
-          'Seek 5s': 'Shift + ← / →',
-          'In / Out': 'I / O',
-          'Save / Split': 'A / S',
-          'Toggle drawer': '\\',
-          'Toggle timeline': 'T',
-          'Loop / Mute': 'L / M',
-          'Undo / Redo': '⌘Z / ⇧⌘Z',
-          'Import / Export': '⌘I / ⌘E',
-          'AI Director': '⌘K',
-        }).map(([label, key]) => (
-          <div className="row shortcut" key={label}>
-            <span>{label}</span>
-            <kbd>{key}</kbd>
+
+      {tab === 'licenses' ? (
+        <div className="saved-list" role="region" aria-label="Third-party licenses and notices">
+          {licensesManifest.notices.map((n) => (
+            <div key={n.name} className="job-row">
+              <div className="row">
+                <strong>{n.name}</strong>
+                <small>{n.license}</small>
+              </div>
+              <small>{n.attribution}</small>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="row">
+            <span className="section-title">Execution</span>
+            <span className="privacy-status">On device</span>
           </div>
-        ))}
-      </div>
+          <div className="trim-fields">
+            <button
+              type="button"
+              className="secondary wide"
+              onClick={() =>
+                download(
+                  new Blob([JSON.stringify(c.e, null, 2)], { type: 'application/json' }),
+                  basename(c.asset.name) + '.flash.json',
+                )
+              }
+            >
+              <DownloadSimple size={15} weight="regular" />
+              Save edit list
+            </button>
+            <button type="button" className="secondary wide" onClick={() => input.current?.click()}>
+              <UploadSimple size={15} weight="regular" />
+              Load edit list
+            </button>
+          </div>
+          <input
+            type="file"
+            accept=".json"
+            hidden
+            ref={input}
+            onChange={async (ev) => {
+              const f = ev.target.files?.[0]
+              if (f)
+                try {
+                  const edit = readEdit(await f.text(), c.asset.info.duration)
+                  c.set({ ...edit, layer: edit.layer })
+                  c.modal(null)
+                } catch {
+                  c.modal(null)
+                  c.toast('Invalid edit list.')
+                }
+            }}
+          />
+          <span className="section-title">Shortcuts</span>
+          <div className="panel-section">
+            {Object.entries({
+              'Play / Pause': 'Space',
+              'Step frame': '← / →',
+              'Seek 5s': 'Shift + ← / →',
+              'In / Out': 'I / O',
+              'Save / Split': 'A / S',
+              'Toggle drawer': '\\',
+              'Toggle timeline': 'T',
+              'Loop / Mute': 'L / M',
+              'Undo / Redo': '⌘Z / ⇧⌘Z',
+              'Import / Export': '⌘I / ⌘E',
+              'AI Director': '⌘K',
+            }).map(([label, key]) => (
+              <div className="row shortcut" key={label}>
+                <span>{label}</span>
+                <kbd>{key}</kbd>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </Modal>
   )
 }

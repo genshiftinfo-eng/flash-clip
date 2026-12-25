@@ -2,7 +2,7 @@ import { LayerPreview } from './Layer'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ArrowsLeftRight, Columns } from '@phosphor-icons/react'
 import { clamp, dimensions, place } from '../../../packages/shared/model'
-import { active, overlay } from '../../../packages/caption-engine'
+import { active, loadAllCaptionFonts, overlay } from '../../../packages/caption-engine'
 import { loadStoredCustomFont } from '../../../packages/caption-engine/customFonts'
 import { read } from '../../../packages/storage'
 import { WebGL2Compositor } from '../../../packages/media-core/compositor'
@@ -13,6 +13,15 @@ import {
   isColorGradeActive,
   loadStoredCubeLut,
 } from '../../../packages/media-core/colorStudio'
+import { evaluateKeyframes } from '../../../packages/media-core/sceneTools'
+import {
+  MOTION_TEMPLATES_30,
+  OVERLAYS_24,
+  SVG_STICKERS_60,
+  evaluateTransitionStyle,
+  getFilterCss,
+  getMaskClipPath,
+} from '../../../packages/media-core/visualEffects'
 import type { Controls } from './common'
 
 type VideoWithRVFC = HTMLVideoElement & {
@@ -60,9 +69,11 @@ export function Viewer({
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null),
     glCanvas = useRef<HTMLCanvasElement>(null),
+    fallback2dCanvas = useRef<HTMLCanvasElement>(null),
     compositorRef = useRef<WebGL2Compositor | null>(null)
   const [loaded, ready] = useState(false),
     [glActive, setGlActive] = useState(false),
+    [glPainted, setGlPainted] = useState(false),
     [wipePos, setWipePos] = useState(0.5),
     [lutVersion, setLutVersion] = useState(0),
     [resizeTick, setResizeTick] = useState(0)
@@ -148,11 +159,13 @@ export function Viewer({
     const onLost = (ev: Event) => {
       ev.preventDefault()
       setGlActive(false)
+      setGlPainted(false)
     }
     const onRestored = () => {
       const rebuilt = WebGL2Compositor.create(el)
       compositorRef.current = rebuilt
       setGlActive(Boolean(rebuilt))
+      setGlPainted(false)
     }
     el.addEventListener('webglcontextlost', onLost)
     el.addEventListener('webglcontextrestored', onRestored)
@@ -162,8 +175,19 @@ export function Viewer({
       compositorRef.current?.dispose()
       compositorRef.current = null
       setGlActive(false)
+      setGlPainted(false)
     }
   }, [])
+
+  useEffect(() => {
+    const v = video.current
+    setGlPainted(false)
+    if (v && v.readyState >= 2 && v.videoWidth > 0) {
+      ready(true)
+    } else {
+      ready(false)
+    }
+  }, [url, video])
 
   useEffect(() => {
     const comp = compositorRef.current
@@ -197,7 +221,7 @@ export function Viewer({
   useEffect(() => {
     const comp = compositorRef.current
     const v = video.current as VideoWithRVFC | null
-    if (!comp || !glActive || !v) return
+    if (!v) return
 
     const drawCurrent = () => {
       const layout = latestLayout.current
@@ -218,51 +242,85 @@ export function Viewer({
       } else if (v.volume !== 1) {
         v.volume = 1
       }
-      comp.resize(layout.w, layout.h)
-      comp.renderFrame(v, {
-        boxX: layout.x / layout.w,
-        boxY: layout.y / layout.h,
-        boxW: layout.dw / layout.w,
-        boxH: layout.dh / layout.h,
-        alphaCheckerboard: layout.alphaPreview,
-        overlayOnly: layout.alphaPreview,
-        motionBlur: liveBlur,
-        colorGrade: layout.colorGrade,
-        splitWipe: layout.splitWipe,
-        timeSec: v.currentTime || layout.timeSec,
-      })
+
+      if (comp && glActive) {
+        comp.resize(layout.w, layout.h)
+        const ok = comp.renderFrame(v, {
+          boxX: layout.x / layout.w,
+          boxY: layout.y / layout.h,
+          boxW: layout.dw / layout.w,
+          boxH: layout.dh / layout.h,
+          alphaCheckerboard: layout.alphaPreview,
+          overlayOnly: layout.alphaPreview,
+          motionBlur: liveBlur,
+          colorGrade: layout.colorGrade,
+          splitWipe: layout.splitWipe,
+          timeSec: v.currentTime || layout.timeSec,
+        })
+        if (ok && (v.readyState >= 2 || layout.alphaPreview)) {
+          setGlPainted(true)
+        }
+        return
+      }
+
+      // Clean 2D canvas fallback when WebGL2 is unavailable
+      const c2d = fallback2dCanvas.current
+      if (!c2d || layout.alphaPreview || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return
+      if (c2d.width !== layout.w || c2d.height !== layout.h) {
+        c2d.width = layout.w
+        c2d.height = layout.h
+      }
+      const ctx = c2d.getContext('2d')
+      if (!ctx) return
+      ctx.clearRect(0, 0, layout.w, layout.h)
+      try {
+        ctx.drawImage(v, layout.x, layout.y, layout.dw, layout.dh)
+      } catch {
+        /* video still decoding */
+      }
+    }
+
+    const onMediaReady = () => {
+      if (v.readyState >= 2 && v.videoWidth > 0) ready(true)
+      drawCurrent()
     }
 
     drawCurrent()
-
-    if (!playing) return
+    v.addEventListener('loadedmetadata', onMediaReady)
+    v.addEventListener('loadeddata', onMediaReady)
+    v.addEventListener('canplay', onMediaReady)
+    v.addEventListener('seeked', drawCurrent)
 
     let canceled = false
     let rvfcId = 0
     let rafId = 0
 
-    if (typeof v.requestVideoFrameCallback === 'function') {
-      const onFrame = () => {
-        if (canceled) return
-        drawCurrent()
-        rvfcId = v.requestVideoFrameCallback!(onFrame)
-      }
-      rvfcId = v.requestVideoFrameCallback(onFrame)
-      return () => {
-        canceled = true
-        v.cancelVideoFrameCallback?.(rvfcId)
+    if (playing) {
+      if (typeof v.requestVideoFrameCallback === 'function') {
+        const onFrame = () => {
+          if (canceled) return
+          drawCurrent()
+          rvfcId = v.requestVideoFrameCallback!(onFrame)
+        }
+        rvfcId = v.requestVideoFrameCallback(onFrame)
+      } else {
+        const tick = () => {
+          if (canceled) return
+          drawCurrent()
+          rafId = requestAnimationFrame(tick)
+        }
+        rafId = requestAnimationFrame(tick)
       }
     }
 
-    const tick = () => {
-      if (canceled) return
-      drawCurrent()
-      rafId = requestAnimationFrame(tick)
-    }
-    rafId = requestAnimationFrame(tick)
     return () => {
       canceled = true
-      cancelAnimationFrame(rafId)
+      v.removeEventListener('loadedmetadata', onMediaReady)
+      v.removeEventListener('loadeddata', onMediaReady)
+      v.removeEventListener('canplay', onMediaReady)
+      v.removeEventListener('seeked', drawCurrent)
+      if (rvfcId) v.cancelVideoFrameCallback?.(rvfcId)
+      if (rafId) cancelAnimationFrame(rafId)
     }
   }, [
     glActive,
@@ -278,10 +336,13 @@ export function Viewer({
     alphaPreview,
     motionBlur,
     e.colorGrade,
+    e.visuals,
+    e.transform,
     showWipe,
     wipePos,
     lutVersion,
     resizeTick,
+    url,
     video,
   ])
 
@@ -315,7 +376,7 @@ export function Viewer({
     paint()
     if (e.words.length || e.title) {
       let canceled = false
-      const loaders: Promise<unknown>[] = [document.fonts.ready]
+      const loaders: Promise<unknown>[] = [loadAllCaptionFonts(document.fonts, '/runtime/'), document.fonts.ready]
       if (e.kinetic?.customFontId && e.kinetic.customFontName) {
         loaders.push(loadStoredCustomFont(e.kinetic.customFontId, e.kinetic.customFontName, read, document.fonts))
       }
@@ -376,59 +437,173 @@ export function Viewer({
       </div>
 
       <div className={'stage' + (stageZoom === '100' ? ' zoom-100' : '')}>
-        <div
-          className={'screen' + (alphaPreview ? ' alpha-stage' : '')}
-          style={
-            stageZoom === '100'
-              ? { aspectRatio: String(ratio), width: w + 'px', maxHeight: 'none' }
-              : { aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }
-          }
-          onClick={toggle}
-          onDoubleClick={onFullscreen}
-        >
-          <video
-            ref={video}
-            src={url || undefined}
-            playsInline
-            muted={e.muted}
-            preload="auto"
-            onLoadedData={() => ready(true)}
-            onError={() => {
-              if (url) toast('Playback is unsupported in this browser.')
-            }}
-            style={{
-              left: (x / w) * 100 + '%',
-              top: (y / h) * 100 + '%',
-              width: (dw / w) * 100 + '%',
-              height: (dh / h) * 100 + '%',
-              opacity: glActive && loaded ? 0 : alphaPreview ? 0 : 1,
-            }}
-          />
-          <canvas
-            ref={glCanvas}
-            className="gl-stage"
-            width={w}
-            height={h}
-            data-webgl2={glActive ? 'active' : 'fallback'}
-            aria-hidden="true"
-            style={{ opacity: glActive && (loaded || alphaPreview) ? 1 : 0 }}
-          />
-          {!loaded && !alphaPreview && (
-            <img className="poster" src={asset.id === 'sample' ? '/lunar.jpg' : info.thumbs[0]} alt="" />
-          )}
-          {e.layer && (
-            <LayerPreview
-              key={e.layer.id}
-              layer={e.layer}
-              t={t}
-              playing={playing}
-              speed={speed}
-              w={w}
-              h={h}
-            />
-          )}
-          <canvas ref={canvas} width={w} height={h} aria-hidden="true" />
-          {showWipe && (
+        {(() => {
+          const kf = evaluateKeyframes(e.keyframes, t)
+          const tr = e.transform
+          const vis = e.visuals
+          const trans = evaluateTransitionStyle(vis, t, e.range.start, e.range.end)
+          const filterParts = [
+            getFilterCss(vis?.filterId ?? 'none', vis?.filterStrength ?? 0.75, vis?.skinSmooth ?? 0),
+            trans.filter,
+          ]
+            .filter(Boolean)
+            .join(' ')
+          const stabScale = vis?.stabilization ? 1 + vis.stabilization * 0.14 : 1
+          const totalScale = kf.scale * stabScale
+          const totalRot = (tr?.rotation ?? 0) + kf.rotation
+          const sx = (tr?.flipH ? -1 : 1) * totalScale
+          const sy = (tr?.flipV ? -1 : 1) * totalScale
+          const combinedTransform = [
+            kf.x || kf.y ? `translate(${(kf.x * 100).toFixed(1)}%, ${(kf.y * 100).toFixed(1)}%)` : '',
+            totalRot ? `rotate(${totalRot.toFixed(1)}deg)` : '',
+            sx !== 1 || sy !== 1 ? `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})` : '',
+            trans.transform,
+          ]
+            .filter(Boolean)
+            .join(' ')
+          const cropClip =
+            tr && (tr.cropTop || tr.cropRight || tr.cropBottom || tr.cropLeft)
+              ? `inset(${tr.cropTop}% ${tr.cropRight}% ${tr.cropBottom}% ${tr.cropLeft}%)`
+              : undefined
+          const maskClip = trans.clipPath || (vis ? getMaskClipPath(vis.mask) : undefined) || cropClip
+          const overlaySpec = vis?.overlayId && vis.overlayId !== 'none' ? OVERLAYS_24.find((o) => o.id === vis.overlayId) : null
+          const activeTemplate =
+            vis?.motionTemplateId && vis.motionTemplateId !== 'none'
+              ? MOTION_TEMPLATES_30.find((m) => m.id === vis.motionTemplateId)
+              : null
+          const activeStickers = (vis?.stickers ?? []).filter((s) => t >= s.start && t <= s.end)
+
+          return (
+            <div
+              className={'screen' + (alphaPreview || vis?.bgRemoval || vis?.chromaKey.enabled ? ' alpha-stage' : '')}
+              style={
+                stageZoom === '100'
+                  ? { aspectRatio: String(ratio), width: w + 'px', maxHeight: 'none' }
+                  : { aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }
+              }
+              onClick={toggle}
+              onDoubleClick={onFullscreen}
+            >
+              <div
+                className="stage-media-fx"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  transform: combinedTransform || undefined,
+                  opacity: Math.max(0, Math.min(1, kf.opacity * trans.opacity)),
+                  filter: filterParts || undefined,
+                  clipPath: maskClip,
+                  mixBlendMode: vis?.blendMode && vis.blendMode !== 'normal' ? (vis.blendMode as never) : undefined,
+                }}
+              >
+                <video
+                  ref={video}
+                  src={url || undefined}
+                  crossOrigin="anonymous"
+                  playsInline
+                  muted={e.muted}
+                  preload="auto"
+                  onLoadedData={() => ready(true)}
+                  onError={() => {
+                    if (url) toast('Playback is unsupported in this browser.')
+                  }}
+                  style={{
+                    left: (x / w) * 100 + '%',
+                    top: (y / h) * 100 + '%',
+                    width: (dw / w) * 100 + '%',
+                    height: (dh / h) * 100 + '%',
+                    opacity: (glActive && glPainted) || alphaPreview ? 0 : 1,
+                  }}
+                />
+                <canvas
+                  ref={glCanvas}
+                  className="gl-stage"
+                  width={w}
+                  height={h}
+                  data-webgl2={glActive ? 'active' : 'fallback'}
+                  aria-hidden="true"
+                  style={{ opacity: glActive && (glPainted || alphaPreview) ? 1 : 0 }}
+                />
+                {!glActive && (
+                  <canvas
+                    ref={fallback2dCanvas}
+                    className="gl-stage fallback-2d-stage"
+                    width={w}
+                    height={h}
+                    aria-hidden="true"
+                    style={{ opacity: loaded && !alphaPreview ? 1 : 0 }}
+                  />
+                )}
+                {!loaded && !alphaPreview && (
+                  <img className="poster" src={asset.id === 'sample' ? '/lunar.jpg' : info.thumbs[0]} alt="" />
+                )}
+              </div>
+              {overlaySpec && (
+                <div
+                  className="stage-overlay-layer"
+                  style={{
+                    backgroundImage: overlaySpec.gradient,
+                    opacity: vis?.overlayOpacity ?? 0.45,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              {e.layer && (
+                <LayerPreview
+                  key={e.layer.id}
+                  layer={e.layer}
+                  t={t}
+                  playing={playing}
+                  speed={speed}
+                  w={w}
+                  h={h}
+                />
+              )}
+              <canvas
+                ref={canvas}
+                width={w}
+                height={h}
+                aria-hidden="true"
+                style={
+                  e.captionExtras?.glow
+                    ? { filter: `drop-shadow(0 0 ${Math.round(e.captionExtras.glow * 14)}px rgba(141,181,253,0.9))` }
+                    : undefined
+                }
+              />
+              {activeStickers.map((stk) => {
+                const def = SVG_STICKERS_60.find((s) => s.id === stk.stickerId)
+                if (!def) return null
+                const px = stk.pinnedToTrack && vis?.motionTrack.enabled ? vis.motionTrack.x : stk.x
+                const py = stk.pinnedToTrack && vis?.motionTrack.enabled ? vis.motionTrack.y : stk.y
+                return (
+                  <div
+                    key={stk.id}
+                    className="stage-sticker"
+                    style={{
+                      left: px * 100 + '%',
+                      top: py * 100 + '%',
+                      transform: `translate(-50%, -50%) scale(${stk.scale}) rotate(${stk.rotation}deg)`,
+                    }}
+                    dangerouslySetInnerHTML={{ __html: def.svg }}
+                  />
+                )
+              })}
+              {vis?.motionTrack.enabled && (
+                <div
+                  className="stage-track-pin"
+                  style={{ left: vis.motionTrack.x * 100 + '%', top: vis.motionTrack.y * 100 + '%' }}
+                >
+                  <span className="stage-track-dot" />
+                  <span>{vis.motionTrack.label || 'Tracked'}</span>
+                </div>
+              )}
+              {activeTemplate && (
+                <div className="stage-motion-tpl" data-cat={activeTemplate.category}>
+                  <strong>{e.title || activeTemplate.name}</strong>
+                  <small>{activeTemplate.subtitle}</small>
+                </div>
+              )}
+              {showWipe && (
             <div
               className="wipe-overlay"
               onClick={(ev) => ev.stopPropagation()}
@@ -485,9 +660,11 @@ export function Viewer({
                 const box = ev.currentTarget.parentElement!.getBoundingClientRect()
                 set({ position: clamp(Math.round(((ev.clientY - box.top) * 100) / box.height), 5, 95) }, true)
               }}
-            />
-          )}
-        </div>
+              />
+            )}
+          </div>
+          )
+        })()}
       </div>
     </section>
   )

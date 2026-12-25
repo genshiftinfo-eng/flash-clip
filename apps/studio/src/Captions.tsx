@@ -39,7 +39,17 @@ function ProviderFields({
   update: (v: Provider) => void
 }) {
   const local = p.name === 'Local Whisper',
+    groq = p.name === 'Groq',
     azure = p.name === 'Azure Speech'
+  const localModels: Record<string, string> = {
+    'Xenova/whisper-tiny': 'Fast (On-device)',
+    'Xenova/whisper-base': 'Balanced (On-device)',
+    'Xenova/whisper-small': 'Accurate (On-device)',
+  }
+  const groqModels: Record<string, string> = {
+    'whisper-large-v3-turbo': 'Groq Whisper (Instant)',
+    'whisper-large-v3': 'Groq Whisper Large',
+  }
   return (
     <div className="panel-section">
       <div>
@@ -58,7 +68,14 @@ function ProviderFields({
             <Select
               label="Whisper model"
               value={p.model}
-              options={['Xenova/whisper-tiny', 'Xenova/whisper-base', 'Xenova/whisper-small']}
+              options={localModels}
+              change={(model) => update({ ...p, model })}
+            />
+          ) : groq && p.model in groqModels ? (
+            <Select
+              label="Whisper model"
+              value={p.model}
+              options={groqModels}
               change={(model) => update({ ...p, model })}
             />
           ) : (
@@ -110,7 +127,13 @@ export function Captions({ c, work, file, initialTab }: Props) {
   const { e, set, t, asset, seek } = c
   const [tab, choose] = useState(
       initialTab ||
-        (e.kinetic && e.kinetic.preset !== 'none' ? 'Kinetic' : e.words.length ? 'Words' : 'Create'),
+        (e.motionPresetId
+          ? 'Style'
+          : e.kinetic && e.kinetic.preset !== 'none'
+            ? 'Kinetic'
+            : e.words.length
+              ? 'Words'
+              : 'Create'),
     ),
     [text, write] = useState(''),
     [index, edit] = useState(-1)
@@ -334,15 +357,109 @@ export function Captions({ c, work, file, initialTab }: Props) {
                       <Clock label="Word out" value={words[index].end} onChange={(n) => replace({ end: n })} />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="wide secondary"
-                    onClick={() => from(start === null ? index : null)}
-                  >
-                    {start === null ? 'Trim from word' : 'Cancel range'}
-                  </button>
+                  <div className="trim-fields">
+                    <button
+                      type="button"
+                      className="wide secondary"
+                      onClick={() => from(start === null ? index : null)}
+                    >
+                      {start === null ? 'Trim from word' : 'Cancel range'}
+                    </button>
+                    <button
+                      type="button"
+                      className="wide secondary"
+                      onClick={() => {
+                        const w = words[index]
+                        const before = w.start > e.range.start + 0.15 ? [{ id: 'cut-a-' + Date.now(), name: 'Before cut', start: e.range.start, end: w.start }] : []
+                        const after = w.end < e.range.end - 0.15 ? [{ id: 'cut-b-' + Date.now(), name: 'After cut', start: w.end, end: e.range.end }] : []
+                        set({
+                          words: words.filter((_, i) => i !== index),
+                          clips: [...e.clips, ...before, ...after],
+                        })
+                        edit(-1)
+                        c.toast(`Cut "${w.text}" from video timeline`)
+                      }}
+                    >
+                      Cut from video
+                    </button>
+                  </div>
                 </>
               )}
+            </div>
+
+            <div className="panel-section">
+              <span className="section-title">Lyrics &amp; Text Effects</span>
+              <div className="ed-chip-row">
+                <button
+                  type="button"
+                  className={'mini' + (e.captionExtras?.lyricsMode ? ' on' : '')}
+                  onClick={() =>
+                    set({
+                      captionExtras: {
+                        lyricsMode: !e.captionExtras?.lyricsMode,
+                        glow: e.captionExtras?.glow ?? 0,
+                        pillBg: e.captionExtras?.pillBg ?? false,
+                        speechBubble: e.captionExtras?.speechBubble ?? false,
+                        deletedWordIndices: e.captionExtras?.deletedWordIndices ?? [],
+                      },
+                      phraseLength: !e.captionExtras?.lyricsMode ? 6 : 4,
+                    })
+                  }
+                >
+                  Lyrics Mode
+                </button>
+                <button
+                  type="button"
+                  className={'mini' + (e.captionExtras?.pillBg ? ' on' : '')}
+                  onClick={() =>
+                    set({
+                      captionExtras: {
+                        lyricsMode: e.captionExtras?.lyricsMode ?? false,
+                        glow: e.captionExtras?.glow ?? 0,
+                        pillBg: !e.captionExtras?.pillBg,
+                        speechBubble: false,
+                        deletedWordIndices: e.captionExtras?.deletedWordIndices ?? [],
+                      },
+                    })
+                  }
+                >
+                  Pill Box
+                </button>
+                <button
+                  type="button"
+                  className={'mini' + (e.captionExtras?.speechBubble ? ' on' : '')}
+                  onClick={() =>
+                    set({
+                      captionExtras: {
+                        lyricsMode: e.captionExtras?.lyricsMode ?? false,
+                        glow: e.captionExtras?.glow ?? 0,
+                        pillBg: false,
+                        speechBubble: !e.captionExtras?.speechBubble,
+                        deletedWordIndices: e.captionExtras?.deletedWordIndices ?? [],
+                      },
+                    })
+                  }
+                >
+                  Speech Bubble
+                </button>
+                <button
+                  type="button"
+                  className={'mini' + ((e.captionExtras?.glow ?? 0) > 0 ? ' on' : '')}
+                  onClick={() =>
+                    set({
+                      captionExtras: {
+                        lyricsMode: e.captionExtras?.lyricsMode ?? false,
+                        glow: (e.captionExtras?.glow ?? 0) > 0 ? 0 : 0.75,
+                        pillBg: e.captionExtras?.pillBg ?? false,
+                        speechBubble: e.captionExtras?.speechBubble ?? false,
+                        deletedWordIndices: e.captionExtras?.deletedWordIndices ?? [],
+                      },
+                    })
+                  }
+                >
+                  Text Glow
+                </button>
+              </div>
             </div>
 
             <div className="panel-section">

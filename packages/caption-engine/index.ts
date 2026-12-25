@@ -17,20 +17,69 @@ export const fonts: Record<string, string> = {
 }
 export const STUDIO_FONTS = [
   { id: '', label: 'Style default', category: 'Auto' },
-  { id: 'BebasNeue', label: 'Bebas Neue', category: 'Poster' },
-  { id: 'Oswald', label: 'Oswald', category: 'Broadcast' },
-  { id: 'Syne', label: 'Syne', category: 'Editorial' },
-  { id: 'SpaceGrotesk', label: 'Space Grotesk', category: 'Geometric' },
-  { id: 'PlusJakarta', label: 'Plus Jakarta Sans', category: 'Modern' },
+  { id: 'Instrument Serif', label: 'Instrument Serif', category: 'Editorial' },
+  { id: 'Playfair Display', label: 'Playfair Display', category: 'Editorial' },
+  { id: 'Newsreader', label: 'Newsreader', category: 'Editorial' },
+  { id: 'Bricolage Grotesque', label: 'Bricolage Grotesque', category: 'Grotesque' },
+  { id: 'Syne', label: 'Syne', category: 'Grotesque' },
+  { id: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans', category: 'Grotesque' },
+  { id: 'Space Grotesk', label: 'Space Grotesk', category: 'Grotesque' },
+  { id: 'Anton', label: 'Anton', category: 'Display' },
+  { id: 'Bebas Neue', label: 'Bebas Neue', category: 'Display' },
+  { id: 'Oswald', label: 'Oswald', category: 'Display' },
+  { id: 'Rubik Mono One', label: 'Rubik Mono One', category: 'Display' },
+  { id: 'Chakra Petch', label: 'Chakra Petch', category: 'Display' },
+  { id: 'JetBrains Mono', label: 'JetBrains Mono', category: 'Monospace' },
   { id: 'DMSerif', label: 'DM Serif Display', category: 'Cinema' },
-  { id: 'Playfair', label: 'Playfair Display', category: 'Serif' },
-  { id: 'Condensed', label: 'Barlow Condensed', category: 'Impact' },
-  { id: 'Inter', label: 'Inter', category: 'Studio' },
-  { id: 'Mono', label: 'JetBrains Mono', category: 'Monospace' },
+  { id: 'Condensed', label: 'Barlow Condensed', category: 'Display' },
   { id: 'Nastaliq', label: 'Noto Nastaliq', category: 'Urdu' },
 ] as const
 import { motion, signature } from './motion'
 import { renderKineticPhrase } from './kinetic'
+import { getMotionPresetById } from './presetEngine'
+import { renderMotionCaption } from './motionRenderer'
+export {
+  CAPTION_FONT_FACES,
+  loadAllCaptionFonts,
+  type CaptionFontFaceDescriptor,
+} from './fonts'
+export {
+  STOP_WORDS,
+  ORPHAN_GUARD_WORDS,
+  enrichTranscript,
+  getCachedEnrichedTranscript,
+  type RawTimestampWord,
+  type WordWeightTier,
+  type EnrichedWord,
+  type EnrichedPhrase,
+  type EnrichedTranscript,
+  type EnrichOptions,
+} from './enricher'
+export {
+  TYPOGRAPHY_PAIRS,
+  STUDIO_PALETTES,
+  CURATED_ACCENT_SWATCHES,
+  PREMIUM_PRESETS,
+  CURATED_PRESET_CATALOG,
+  LAYOUT_ENGINE_LABELS,
+  ACTIVE_SHADER_LABELS,
+  SURFACE_MATERIAL_LABELS,
+  buildCuratedPresetCatalog,
+  getMotionPresetById,
+  type LayoutEngineId,
+  type ActiveWordShaderId,
+  type SurfaceMaterialId,
+  type PresetCategory,
+  type TypographyPairSpec,
+  type ShadowLayer,
+  type StudioPaletteSpec,
+  type CaptionPresetConfig,
+} from './presetEngine'
+export {
+  harmonicSpringScale,
+  harmonicSpringSlide,
+  renderMotionCaption,
+} from './motionRenderer'
 export {
   DEFAULT_KINETIC,
   KINETIC_PRESETS,
@@ -227,6 +276,11 @@ export function overlay(ctx: Context, e: Edit, t: number) {
   if (!e.captions) return
   const i = active(e.words, t)
   if (i < 0) return
+  const motionPreset = getMotionPresetById(e.motionPresetId)
+  if (motionPreset) {
+    renderMotionCaption(ctx, e, t, motionPreset, i)
+    return
+  }
   const count = presets[e.style]?.anim === 4 ? 1 : (e.phraseLength ?? 4)
   const { first, end } = phrase(e.words, i, count, e.range)
   const texts = e.words.slice(first, end).map((w) => w.text)

@@ -401,53 +401,55 @@ export function ProjectsView() {
             </Link>
           </div>
         ) : (
-          <table className="ql-compare-table">
-            <thead>
-              <tr>
-                <th>File</th>
-                <th>Status</th>
-                <th>Size</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredJobs.map((job) => (
-                <tr key={job.id}>
-                  <td>{job.name}</td>
-                  <td>{job.status}</td>
-                  <td className="tabular">{formatBytes(job.size ?? 0)}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <div
-                      className="ql-project-actions"
-                      style={{ justifyContent: 'flex-end' }}
-                    >
-                      {job.status === 'ready' && (
+          <div className="ql-table-wrap">
+            <table className="ql-compare-table">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Status</th>
+                  <th>Size</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredJobs.map((job) => (
+                  <tr key={job.id}>
+                    <td>{job.name}</td>
+                    <td>{job.status}</td>
+                    <td className="tabular">{formatBytes(job.size ?? 0)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div
+                        className="ql-project-actions"
+                        style={{ justifyContent: 'flex-end' }}
+                      >
+                        {job.status === 'ready' && (
+                          <button
+                            type="button"
+                            className="ql-icon-btn-light"
+                            aria-label={`Download ${job.name}`}
+                            onClick={() => void handleDownloadExport(job)}
+                          >
+                            <DownloadSimple size={16} weight="regular" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="ql-icon-btn-light"
-                          aria-label={`Download ${job.name}`}
-                          onClick={() => void handleDownloadExport(job)}
+                          aria-label={`Delete ${job.name}`}
+                          onClick={async () => {
+                            await deleteExport(job)
+                            await refresh()
+                          }}
                         >
-                          <DownloadSimple size={16} weight="regular" />
+                          <Trash size={16} weight="regular" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="ql-icon-btn-light"
-                        aria-label={`Delete ${job.name}`}
-                        onClick={async () => {
-                          await deleteExport(job)
-                          await refresh()
-                        }}
-                      >
-                        <Trash size={16} weight="regular" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </main>
 

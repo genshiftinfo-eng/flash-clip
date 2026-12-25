@@ -27,15 +27,22 @@ export function SiteHeader() {
 
   useEffect(() => {
     if (!mobileOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') setMobileOpen(false)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKey)
+    }
   }, [mobileOpen])
 
   const isActive = (href: string) =>
-    pathname === href || pathname === `${href}/` || pathname.startsWith(`${href}/`)
+    href.startsWith('/#')
+      ? false
+      : pathname === href || pathname === `${href}/` || pathname.startsWith(`${href}/`)
 
   return (
     <>

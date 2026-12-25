@@ -1,7 +1,10 @@
 export default {
   output: 'export',
   devIndicators: false,
-  experimental: { cpus: 2 },
+  experimental: {
+    cpus: 2,
+    optimizePackageImports: ['@phosphor-icons/react'],
+  },
   poweredByHeader: false,
   allowedDevOrigins: [
     '**.run.app',

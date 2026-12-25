@@ -109,6 +109,25 @@ export const COLOR_PRESETS: readonly ColorPresetMeta[] = [
       vignette: 0.35,
     },
   },
+  { id: 'teal-orange', name: 'Teal & Orange', tag: 'Blockbuster', defaults: { lutIntensity: 0.85, contrast: 0.14, saturation: 0.15, vignette: 0.2 } },
+  { id: 'portra-400', name: 'Portra 400', tag: 'Portrait', defaults: { lutIntensity: 0.86, temperature: 0.08, halation: 0.25, grain: 0.18 } },
+  { id: 'cinestill-800t', name: 'CineStill 800T', tag: 'Night Neon', defaults: { lutIntensity: 0.9, temperature: -0.14, halation: 0.72, bloom: 0.4, grain: 0.28 } },
+  { id: 'matte-film', name: 'Matte Film', tag: 'Editorial', defaults: { lutIntensity: 0.82, contrast: -0.06, saturation: -0.14, grain: 0.2 } },
+  { id: 'nordic-cold', name: 'Nordic Cold', tag: 'Scandi', defaults: { lutIntensity: 0.84, temperature: -0.22, saturation: -0.18, contrast: 0.1 } },
+  { id: 'desert-warm', name: 'Desert Amber', tag: 'Sunlit', defaults: { lutIntensity: 0.88, temperature: 0.24, contrast: 0.08, vignette: 0.2 } },
+  { id: 'cyberpunk', name: 'Tokyo Neon', tag: 'Cyber', defaults: { lutIntensity: 0.88, contrast: 0.18, saturation: 0.28, bloom: 0.45 } },
+  { id: 'moody-green', name: 'Emerald Moody', tag: 'Cinema', defaults: { lutIntensity: 0.86, contrast: 0.14, saturation: -0.12, vignette: 0.28 } },
+  { id: 'pastel-dream', name: 'Pastel Air', tag: 'Soft', defaults: { lutIntensity: 0.8, exposure: 0.12, contrast: -0.1, bloom: 0.3 } },
+  { id: 'vintage-70s', name: 'Vintage 70s', tag: 'Retro', defaults: { lutIntensity: 0.9, temperature: 0.2, grain: 0.34, halation: 0.45 } },
+  { id: 'golden-hour', name: 'Golden Hour', tag: 'Sunset', defaults: { lutIntensity: 0.86, temperature: 0.26, bloom: 0.36 } },
+  { id: 'documentary', name: 'Docu Neutral', tag: 'Clean', defaults: { lutIntensity: 0.75, contrast: 0.06, saturation: -0.05 } },
+  { id: 'commercial-crisp', name: 'Commercial Crisp', tag: 'Studio', defaults: { lutIntensity: 0.82, contrast: 0.12, saturation: 0.1 } },
+  { id: 'silver-gelatin', name: 'Silver Gelatin', tag: 'B&W Fine', defaults: { lutIntensity: 1.0, contrast: 0.22, grain: 0.26 } },
+  { id: 'sepia-classic', name: 'Sepia Archive', tag: 'Heritage', defaults: { lutIntensity: 0.92, grain: 0.3, vignette: 0.3 } },
+  { id: 'moonlight-blue', name: 'Moonlight', tag: 'Nocturne', defaults: { lutIntensity: 0.88, temperature: -0.28, exposure: -0.1, vignette: 0.26 } },
+  { id: 'sunset-coral', name: 'Coral Dusk', tag: 'Warmth', defaults: { lutIntensity: 0.85, temperature: 0.16, saturation: 0.18, bloom: 0.28 } },
+  { id: 'velvia-vivid', name: 'Velvia 50', tag: 'Landscape', defaults: { lutIntensity: 0.88, contrast: 0.15, saturation: 0.3 } },
+  { id: 'slate-drama', name: 'Slate Drama', tag: 'Thriller', defaults: { lutIntensity: 0.88, contrast: 0.2, saturation: -0.28, vignette: 0.32 } },
   {
     id: 'none',
     name: 'Rec.709 Clean',
@@ -125,6 +144,17 @@ export const COLOR_PRESETS: readonly ColorPresetMeta[] = [
       vignette: 0,
     },
   },
+] as const
+
+export const HSL_BANDS: readonly { key: 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta'; label: string; swatch: string }[] = [
+  { key: 'red', label: 'Red', swatch: '#EF4444' },
+  { key: 'orange', label: 'Orange', swatch: '#F97316' },
+  { key: 'yellow', label: 'Yellow', swatch: '#EAB308' },
+  { key: 'green', label: 'Green', swatch: '#22C55E' },
+  { key: 'aqua', label: 'Aqua', swatch: '#06B6D4' },
+  { key: 'blue', label: 'Blue', swatch: '#3B82F6' },
+  { key: 'purple', label: 'Purple', swatch: '#8B5CF6' },
+  { key: 'magenta', label: 'Magenta', swatch: '#EC4899' },
 ] as const
 
 export function createColorPreset(presetId: ColorPresetId, base?: Partial<ColorGrade>): ColorGrade {
@@ -299,13 +329,47 @@ function transformPresetRgb(preset: ColorPresetId, r: number, g: number, b: numb
       nb += shadowW * 0.034 + highlightW * 0.042
       return [clamp(nr, 0, 1), clamp(ng, 0, 1), clamp(nb, 0, 1)]
     }
-    case 'noir-tri-x': {
-      // Classic Kodak Tri-X 400 silver gelatin print with velvety matte blacks & selenium highlight tint
-      const tone = filmSCurve(luma, 0.025, 0.99, 1.28)
+    case 'noir-tri-x':
+    case 'silver-gelatin': {
+      const slope = preset === 'silver-gelatin' ? 1.38 : 1.28
+      const tone = filmSCurve(luma, 0.02, 0.99, slope)
       const nr = clamp(tone + highlightW * 0.015 - shadowW * 0.008, 0, 1)
       const ng = clamp(tone + highlightW * 0.01, 0, 1)
       const nb = clamp(tone - highlightW * 0.01 + shadowW * 0.016, 0, 1)
       return [nr, ng, nb]
+    }
+    case 'sepia-classic': {
+      const tone = filmSCurve(luma, 0.03, 0.96, 1.15)
+      return [clamp(tone * 1.12, 0, 1), clamp(tone * 0.95, 0, 1), clamp(tone * 0.74, 0, 1)]
+    }
+    default: {
+      // Parametric cinema look generator for the extended 19 built-in looks
+      const recipes: Record<string, [number, number, number, number, number, number, number]> = {
+        'teal-orange': [-0.06, 0.02, 0.08, 0.1, 0.03, -0.07, 1.22],
+        'portra-400': [0.02, 0.01, 0.01, 0.05, 0.03, -0.02, 1.1],
+        'cinestill-800t': [-0.04, 0.03, 0.09, 0.09, 0.02, -0.05, 1.2],
+        'matte-film': [0.04, 0.04, 0.05, -0.02, -0.02, -0.01, 0.96],
+        'nordic-cold': [-0.04, 0.01, 0.08, -0.02, 0.01, 0.05, 1.14],
+        'desert-warm': [0.05, 0.02, -0.03, 0.09, 0.04, -0.06, 1.16],
+        cyberpunk: [0.04, -0.02, 0.1, 0.06, -0.03, 0.09, 1.26],
+        'moody-green': [-0.04, 0.05, 0.01, 0.01, 0.03, -0.03, 1.2],
+        'pastel-dream': [0.04, 0.04, 0.06, 0.04, 0.02, 0.03, 0.94],
+        'vintage-70s': [0.06, 0.03, -0.04, 0.08, 0.05, -0.08, 1.1],
+        'golden-hour': [0.05, 0.02, -0.03, 0.11, 0.05, -0.08, 1.15],
+        documentary: [-0.01, 0.0, 0.01, 0.01, 0.01, 0.0, 1.08],
+        'commercial-crisp': [-0.02, 0.0, 0.02, 0.04, 0.03, 0.02, 1.18],
+        'moonlight-blue': [-0.06, -0.01, 0.1, -0.03, 0.01, 0.09, 1.18],
+        'sunset-coral': [0.06, -0.01, 0.03, 0.1, 0.02, -0.02, 1.14],
+        'velvia-vivid': [-0.02, 0.02, 0.03, 0.06, 0.05, 0.05, 1.24],
+        'slate-drama': [-0.04, -0.01, 0.05, -0.02, 0.0, 0.04, 1.26],
+      }
+      const rec = recipes[preset]
+      if (!rec) return [r, g, b]
+      const [sr, sg, sb, hr, hg, hb, slope] = rec
+      const nr = filmSCurve(r, 0.02, 0.985, slope) + shadowW * sr + highlightW * hr
+      const ng = filmSCurve(g, 0.02, 0.985, slope) + shadowW * sg + highlightW * hg
+      const nb = filmSCurve(b, 0.02, 0.985, slope) + shadowW * sb + highlightW * hb
+      return [clamp(nr, 0, 1), clamp(ng, 0, 1), clamp(nb, 0, 1)]
     }
   }
 }

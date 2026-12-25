@@ -29,7 +29,7 @@ import { registerAacEncoder } from '@mediabunny/aac-encoder'
 import { clamp, dimensions, place, validMediaUrl, type Info, type Render } from '../shared/model'
 import { directory, read, store } from '../storage'
 import { sequence } from './sequence'
-import { fonts, overlay } from '../caption-engine'
+import { loadAllCaptionFonts, overlay } from '../caption-engine'
 import { loadStoredCustomFont } from '../caption-engine/customFonts'
 import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
 import { buildTimeRemapLUT, isSpeedRampActive } from './speedRamp'
@@ -185,12 +185,7 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
     if (audio && !hasAudio) throw Error('This file has no audio.')
     if (hasAudio && !copy && !webm && !pcm && format !== 'WAV') await ensureAudio()
     if (!copy && !audio && (e.title || (e.captions && e.words.length))) {
-      await Promise.all(
-        Object.entries(fonts).map(async ([name, weight]) => {
-          const face = new FontFace(name, 'url(/runtime/' + name + '.woff2)', { weight })
-          scope.fonts.add(await face.load())
-        }),
-      )
+      await loadAllCaptionFonts(scope.fonts, '/runtime/')
       if (e.kinetic?.customFontId && e.kinetic.customFontName) {
         await loadStoredCustomFont(e.kinetic.customFontId, e.kinetic.customFontName, read, scope.fonts)
       }

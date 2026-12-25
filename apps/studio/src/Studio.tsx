@@ -3,13 +3,11 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import {
   CircleNotch,
   ClosedCaptioning,
-  Crop,
   Export,
   FilmSlate,
-  FilmStrip,
   FolderSimple,
   Key,
-  Lightning,
+  MagicWand,
   Plus,
   Rows,
   Scissors,
@@ -33,8 +31,11 @@ import { Viewer } from './Viewer'
 import { Timeline } from './Timeline'
 import { Downloads } from './Downloads'
 import { Media, Trim, SavedClips, AudioPanel, Frame } from './Tools'
-import { Captions, Highlights } from './Captions'
+import { Captions } from './Captions'
 import { ColorStudioPanel } from './ColorStudioPanel'
+import { VisualsPanel } from './VisualsPanel'
+import { DirectorPanel } from './DirectorPanel'
+import { parseLocalDirectorPrompt } from '../../../packages/ai/director'
 import { ExportDialog, ImportDialog, Record, CommandMenu } from './Dialogs'
 import { getToolBySlug, resolveToolSlugFromLocation } from './seo/toolsRegistry'
 import { useSeoHead } from './seo/SeoEngine'
@@ -44,11 +45,9 @@ const RAIL_TOOLS: readonly { id: RailTool; label: string; icon: typeof FolderSim
   { id: 'Media', label: 'Media', icon: FolderSimple },
   { id: 'Trim', label: 'Edit', icon: Scissors },
   { id: 'Captions', label: 'Captions', icon: ClosedCaptioning },
-  { id: 'Clips', label: 'Clips', icon: FilmStrip },
-  { id: 'Frame', label: 'Frame', icon: Crop },
+  { id: 'Visuals', label: 'Visuals', icon: MagicWand },
   { id: 'Color', label: 'Color', icon: SlidersHorizontal },
   { id: 'Audio', label: 'Audio', icon: Waveform },
-  { id: 'Director', label: 'Director', icon: Lightning },
 ]
 
 const DRAWER_DEFAULT = 272
@@ -151,13 +150,32 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const workspaceRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLDivElement>(null)
 
+  const [isMobile, setIsMobile] = useState<boolean>(false)
+
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 768px)')
+    const sync = () => setIsMobile(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+
     setDrawerWidth(readStoredNumber('flash-clip-drawer-width', DRAWER_DEFAULT, DRAWER_MIN, DRAWER_MAX))
-    setDrawerOpen(readStoredBool('flash-clip-drawer-open', true))
-    setTimelineHeight(
-      readStoredNumber('flash-clip-timeline-height', TIMELINE_DEFAULT, TIMELINE_MIN, TIMELINE_MAX),
+    const params = new URLSearchParams(window.location.search)
+    const hasExplicitDrawer = Boolean(
+      params.get('tool') || params.get('panel') || params.get('template') || window.location.hash === '#captions',
     )
-    setTimelineCollapsed(readStoredBool('flash-clip-timeline-collapsed', false))
+    if (mq.matches) {
+      setDrawerOpen(hasExplicitDrawer)
+      setTimelineHeight(176)
+      setTimelineCollapsed(false)
+    } else {
+      setDrawerOpen(readStoredBool('flash-clip-drawer-open', true))
+      setTimelineHeight(
+        readStoredNumber('flash-clip-timeline-height', TIMELINE_DEFAULT, TIMELINE_MIN, TIMELINE_MAX),
+      )
+      setTimelineCollapsed(readStoredBool('flash-clip-timeline-collapsed', false))
+    }
+
+    return () => mq.removeEventListener('change', sync)
   }, [])
 
   useEffect(() => {
@@ -243,7 +261,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         timeline: 'Trim',
         trim: 'Trim',
         edit: 'Trim',
-        visuals: 'Frame',
+        visuals: 'Visuals',
+        effects: 'Visuals',
         frame: 'Frame',
         color: 'Color',
         captions: 'Captions',
@@ -552,6 +571,13 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const runDirectorCommand = (raw: string) => {
     const q = raw.trim().toLowerCase()
     if (!q || !e || !asset) return
+    const parsed = parseLocalDirectorPrompt(raw, e, asset.info.duration)
+    if (parsed) {
+      m.patch(parsed.patch)
+      toast(`${parsed.summary} (Ctrl+Z to undo)`)
+      setCommandInput('')
+      return
+    }
     if (q.includes('9:16') || q.includes('vertical') || q.includes('reel') || q.includes('short')) {
       m.patch({ frame: { ...e.frame, ratio: '9:16', mode: 'Fill' } })
       setRailTab('Frame')
@@ -854,6 +880,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             type="text"
             aria-label="Project title"
             className="topbar-title-input"
+            size={Math.max(8, titleDraft.length + 1)}
             value={titleDraft}
             onChange={(ev) => setTitleDraft(ev.target.value)}
             onBlur={() => {
@@ -939,7 +966,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       <div className="editor-workspace" ref={workspaceRef}>
         <nav className="editor-rail" aria-label="Tools">
           {RAIL_TOOLS.map(({ id, label, icon: Glyph }) => {
-            const active = drawerOpen && railTab === id
+            const isEditGroup = id === 'Trim' && (railTab === 'Trim' || railTab === 'Frame' || railTab === 'Clips')
+            const active = drawerOpen && (railTab === id || isEditGroup)
             return (
               <button
                 key={id}
@@ -968,15 +996,36 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
           })}
         </nav>
 
+        {isMobile && drawerOpen && (
+          <div
+            className="editor-drawer-backdrop"
+            aria-hidden="true"
+            onClick={() => updateDrawerOpen(false)}
+          />
+        )}
+
         <aside
           id="editor-drawer"
           className={
             'editor-drawer' + (draggingV ? ' dragging' : '') + (!drawerOpen ? ' collapsed' : '')
           }
-          style={{ width: drawerOpen ? drawerWidth : 0 }}
+          style={isMobile ? undefined : { width: drawerOpen ? drawerWidth : 0 }}
           aria-label={railTab}
           aria-hidden={!drawerOpen}
         >
+          {isMobile && drawerOpen && (
+            <div className="editor-mobile-sheet-bar">
+              <span className="editor-mobile-sheet-pill" aria-hidden="true" />
+              <button
+                type="button"
+                className="ed-icon-btn"
+                aria-label="Close panel"
+                onClick={() => updateDrawerOpen(false)}
+              >
+                <X size={16} weight="regular" />
+              </button>
+            </div>
+          )}
           <div className="editor-drawer-inner">
             {railTab === 'Media' && (
               <>
@@ -1030,6 +1079,29 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
               </>
             )}
 
+            {(railTab === 'Trim' || railTab === 'Frame' || railTab === 'Clips') && (
+              <div className="ed-subtabs" role="tablist" aria-label="Edit tools">
+                {(
+                  [
+                    ['Trim', 'Trim'],
+                    ['Frame', 'Frame'],
+                    ['Clips', 'Clips'],
+                  ] as const
+                ).map(([tabId, tabLabel]) => (
+                  <button
+                    key={tabId}
+                    type="button"
+                    role="tab"
+                    aria-selected={railTab === tabId}
+                    className={'ed-subtab' + (railTab === tabId ? ' on' : '')}
+                    onClick={() => setRailTab(tabId)}
+                  >
+                    {tabLabel}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {railTab === 'Trim' && (
               <Trim c={c} mark={mark} add={() => save(false)} preview={previewRange} />
             )}
@@ -1055,19 +1127,16 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
 
             {railTab === 'Frame' && <Frame projects={m.projects} c={c} />}
 
+            {railTab === 'Visuals' && <VisualsPanel c={c} />}
+
             {railTab === 'Color' && (
-              <>
-                <div className="panel-head">
-                  <h2>Color</h2>
-                </div>
-                <ColorStudioPanel
-                  c={c}
-                  splitCompare={splitCompare}
-                  onToggleSplitCompare={(next) =>
-                    setSplitCompare((prev) => (typeof next === 'boolean' ? next : !prev))
-                  }
-                />
-              </>
+              <ColorStudioPanel
+                c={c}
+                splitCompare={splitCompare}
+                onToggleSplitCompare={(next) =>
+                  setSplitCompare((prev) => (typeof next === 'boolean' ? next : !prev))
+                }
+              />
             )}
 
             {railTab === 'Audio' && (
@@ -1075,40 +1144,13 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             )}
 
             {railTab === 'Director' && (
-              <>
-                <div className="panel-head">
-                  <h2>AI Director</h2>
-                </div>
-                <section className="panel-section" aria-label="Quick edits">
-                  <span className="section-title">Quick actions</span>
-                  <div className="director-actions">
-                    {[
-                      { label: 'Frame 9:16', cmd: '9:16' },
-                      { label: 'Frame 16:9', cmd: '16:9' },
-                      { label: 'Kodak 500T', cmd: 'kodak' },
-                      { label: 'Whip ramp', cmd: 'whip' },
-                      { label: 'Slow motion', cmd: 'slow' },
-                      { label: 'Split at head', cmd: 'split' },
-                    ].map((act) => (
-                      <button
-                        key={act.label}
-                        type="button"
-                        className="director-chip"
-                        onClick={() => runDirectorCommand(act.cmd)}
-                      >
-                        <Lightning size={13} weight="regular" />
-                        {act.label}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-                <Highlights
-                  c={c}
-                  file={m.getFile}
-                  work={m.work}
-                  onDone={() => setRailTab('Clips')}
-                />
-              </>
+              <DirectorPanel
+                c={c}
+                file={m.getFile}
+                work={m.work}
+                onDone={() => setRailTab('Clips')}
+                onRunCommand={runDirectorCommand}
+              />
             )}
           </div>
         </aside>
