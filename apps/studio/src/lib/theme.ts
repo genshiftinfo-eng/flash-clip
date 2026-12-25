@@ -1,28 +1,21 @@
 'use client'
 
-export type QlipixTheme = 'dark' | 'light'
+export type QlipixTheme = 'light'
 
 const THEME_KEY = 'qlipix.theme'
 
 export function readStoredTheme(): QlipixTheme {
-  if (typeof window === 'undefined') return 'dark'
-  try {
-    const saved = localStorage.getItem(THEME_KEY)
-    if (saved === 'light' || saved === 'dark') return saved
-  } catch {
-    /* ignore */
-  }
-  return 'dark'
+  return 'light'
 }
 
-export function applyTheme(theme: QlipixTheme): void {
+export function applyTheme(): void {
   if (typeof document !== 'undefined') {
-    document.documentElement.dataset.theme = theme
-    document.documentElement.style.colorScheme = theme
+    document.documentElement.dataset.theme = 'light'
+    document.documentElement.style.colorScheme = 'light'
   }
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(THEME_KEY, theme)
+      localStorage.removeItem(THEME_KEY)
     }
   } catch {
     /* ignore */

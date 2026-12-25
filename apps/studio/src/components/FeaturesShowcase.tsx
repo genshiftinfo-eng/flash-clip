@@ -156,17 +156,17 @@ function PillarPreview({ id }: { id: PillarId }) {
           <span className="tabular">2.4x · 180° blur</span>
         </div>
         <svg viewBox="0 0 320 96" className="ql-prev-curve" aria-hidden="true">
-          <line x1="0" y1="74" x2="320" y2="74" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-          <line x1="0" y1="44" x2="320" y2="44" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+          <line x1="0" y1="74" x2="320" y2="74" stroke="rgba(123,73,217,0.14)" strokeWidth="1" />
+          <line x1="0" y1="44" x2="320" y2="44" stroke="rgba(123,73,217,0.14)" strokeWidth="1" />
           <path
             d="M 8 74 C 68 74, 90 16, 158 16 C 218 16, 236 68, 312 68"
             fill="none"
-            stroke="#8DB5FD"
+            stroke="#7B49D9"
             strokeWidth="2.5"
           />
-          <circle cx="158" cy="16" r="4.5" fill="#F1F4F6" />
-          <circle cx="88" cy="46" r="3.5" fill="#8DB5FD" />
-          <circle cx="228" cy="42" r="3.5" fill="#8DB5FD" />
+          <circle cx="158" cy="16" r="4.5" fill="#7B49D9" />
+          <circle cx="88" cy="46" r="3.5" fill="#A57EEB" />
+          <circle cx="228" cy="42" r="3.5" fill="#A57EEB" />
         </svg>
         <div className="ql-prev-tracks">
           <div className="ql-prev-track">
@@ -273,7 +273,7 @@ function PillarPreview({ id }: { id: PillarId }) {
         <span className="tabular">-14 LUFS · 60fps</span>
       </div>
       <div className="ql-prev-bar">
-        <Microphone size={15} weight="duotone" color="#7BD4A8" />
+        <Microphone size={15} weight="duotone" color="#7B49D9" />
         <span>Clean Voice · Noise Cancel + Auto Ducking (-12 dB)</span>
       </div>
       <div className="ql-prev-wave">

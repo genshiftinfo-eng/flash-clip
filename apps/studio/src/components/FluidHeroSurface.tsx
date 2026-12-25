@@ -42,13 +42,13 @@ uniform float u_dragEnergy;
 uniform vec4 u_ripples[${MAX_RIPPLES}];
 uniform vec2 u_rippleMeta[${MAX_RIPPLES}];
 
-// Existing Qlipix blue-to-white hero palette exclusively
+// Qlipix #7B49D9 royal violet-to-white hero light palette
 const vec3 COL_WHITE = vec3(1.0, 1.0, 1.0);
-const vec3 COL_SKY_CORE = vec3(0.490, 0.675, 0.988);   // #7DACFC
-const vec3 COL_WAVE_CORE = vec3(0.553, 0.710, 0.992);  // #8DB5FD
-const vec3 COL_MIST_LEFT = vec3(0.620, 0.753, 0.933);  // #9EC0EE
-const vec3 COL_MIST_SOFT = vec3(0.698, 0.808, 1.000);  // #B2CEFF
-const vec3 COL_PALE_BLUE = vec3(0.733, 0.831, 0.953);  // #BBD4F3
+const vec3 COL_SKY_CORE = vec3(0.573, 0.404, 0.890);   // #9267E3 luminous #7B49D9 tint
+const vec3 COL_WAVE_CORE = vec3(0.682, 0.549, 0.933);  // #AE8CEE
+const vec3 COL_MIST_LEFT = vec3(0.769, 0.686, 0.957);  // #C4AFF4
+const vec3 COL_MIST_SOFT = vec3(0.875, 0.827, 0.980);  // #DFD3FA
+const vec3 COL_PALE_BLUE = vec3(0.925, 0.894, 0.992);  // #ECE4FD
 
 vec3 sampleHeroField(vec2 uv, float phase) {
   // Seamless 28-second trigonometric drift (exact 2*PI cycle)
@@ -143,10 +143,10 @@ void main() {
   // Restrained specular water highlight along wave crests
   float crest = clamp(grad.x * 5.5 - grad.y * 6.5 + hSum * 0.16, -0.25, 0.35);
   float topMask = smoothstep(0.95, 0.12, p.y);
-  color += vec3(0.08, 0.13, 0.22) * max(0.0, crest) * topMask * 0.42;
-  color -= vec3(0.05, 0.03, 0.0) * max(0.0, -crest) * topMask * 0.24;
+  color += vec3(0.14, 0.08, 0.24) * max(0.0, crest) * topMask * 0.38;
+  color -= vec3(0.03, 0.05, 0.0) * max(0.0, -crest) * topMask * 0.22;
 
-  // Integrated diffused blue cursor illumination (220-420px soft radius, 6-14% opacity)
+  // Integrated diffused violet cursor illumination (220-420px soft radius, 6-14% opacity)
   vec2 curDelta = vec2((p.x - u_cursor.x) * aspect, p.y - u_cursor.y);
   float curDist = length(curDelta);
   // Soft Gaussian halo — no visible circular edge
@@ -527,24 +527,24 @@ export function FluidHeroSurface({ containerRef }: { containerRef: React.RefObje
         -0.04 + 0.02 * Math.cos(phase),
         0.88,
         0.64,
-        'rgba(125, 172, 252, 0.56)',
-        'rgba(141, 181, 253, 0.24)',
+        'rgba(123, 73, 217, 0.34)',
+        'rgba(155, 114, 232, 0.16)',
       )
       drawWash(
         0.15 + 0.045 * Math.cos(phase),
         0.12 + 0.035 * Math.sin(phase * 2),
         0.66,
         0.48,
-        'rgba(158, 192, 238, 0.42)',
-        'rgba(187, 212, 243, 0.14)',
+        'rgba(174, 140, 238, 0.32)',
+        'rgba(216, 199, 246, 0.14)',
       )
       drawWash(
         0.85 - 0.045 * Math.sin(phase),
         0.11 + 0.03 * Math.cos(phase * 2),
         0.64,
         0.46,
-        'rgba(141, 181, 253, 0.36)',
-        'rgba(178, 206, 255, 0.12)',
+        'rgba(146, 103, 227, 0.28)',
+        'rgba(223, 211, 250, 0.12)',
       )
 
       // Soft diffused cursor illumination
@@ -554,8 +554,8 @@ export function FluidHeroSurface({ containerRef }: { containerRef: React.RefObje
         const gy = cursorSmooth.y * h
         const glow = ctx2d.createRadialGradient(gx, gy, 0, gx, gy, rad)
         const alpha = (0.1 + focusSmooth * 0.04 + dragSmooth * 0.04) * cursorSmooth.alpha
-        glow.addColorStop(0, `rgba(125, 172, 252, ${alpha.toFixed(3)})`)
-        glow.addColorStop(0.6, `rgba(141, 181, 253, ${(alpha * 0.35).toFixed(3)})`)
+        glow.addColorStop(0, `rgba(123, 73, 217, ${alpha.toFixed(3)})`)
+        glow.addColorStop(0.6, `rgba(174, 140, 238, ${(alpha * 0.35).toFixed(3)})`)
         glow.addColorStop(1, 'rgba(255, 255, 255, 0)')
         ctx2d.fillStyle = glow
         ctx2d.fillRect(0, 0, w, h)
@@ -575,10 +575,10 @@ export function FluidHeroSurface({ containerRef }: { containerRef: React.RefObje
         const outer = radius + band
         const grad = ctx2d.createRadialGradient(rx, ry, inner, rx, ry, outer)
         const peakAlpha = Math.min(0.14, 0.11 * rp.strength * env)
-        grad.addColorStop(0, 'rgba(141, 181, 253, 0)')
-        grad.addColorStop(0.42, `rgba(125, 172, 252, ${(peakAlpha * 0.7).toFixed(4)})`)
+        grad.addColorStop(0, 'rgba(123, 73, 217, 0)')
+        grad.addColorStop(0.42, `rgba(123, 73, 217, ${(peakAlpha * 0.65).toFixed(4)})`)
         grad.addColorStop(0.55, `rgba(255, 255, 255, ${(peakAlpha * 0.9).toFixed(4)})`)
-        grad.addColorStop(1, 'rgba(141, 181, 253, 0)')
+        grad.addColorStop(1, 'rgba(123, 73, 217, 0)')
         ctx2d.fillStyle = grad
         ctx2d.fillRect(0, 0, w, h)
       }

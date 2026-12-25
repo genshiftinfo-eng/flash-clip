@@ -9,7 +9,7 @@ await build({
     contents: [
       "export * from './apps/studio/src/lib/motion/tokens'",
       "export * from './apps/studio/src/lib/motion/fluidBus'",
-      "export * from './apps/studio/src/lib/motion/urlValidation'",
+      "export * from './apps/studio/src/lib/motion/mediaFiles'",
     ].join('\n'),
     resolveDir: process.cwd(),
   },
@@ -26,7 +26,6 @@ const {
   HERO_CHOREOGRAPHY,
   downgradeMotionQuality,
   fluidBus,
-  validateVideoUrl,
   isSupportedMediaFile,
   formatByteSize,
 } = await import('../test-results/motion-system.mjs')
@@ -57,30 +56,6 @@ test('Unified motion tokens and homepage choreography adhere to specification', 
   assert.equal(downgradeMotionQuality('high'), 'balanced')
   assert.equal(downgradeMotionQuality('balanced'), 'essential')
   assert.equal(downgradeMotionQuality('essential'), 'essential')
-})
-
-test('validateVideoUrl accurately classifies direct media, platforms, and invalid inputs', () => {
-  assert.equal(validateVideoUrl('').status, 'empty')
-
-  const direct = validateVideoUrl('https://cdn.example.com/reel.mp4?token=1')
-  assert.equal(direct.status, 'valid-direct')
-  assert.equal(direct.platform, 'direct')
-  assert.equal(direct.platformLabel, 'Direct media')
-
-  const yt = validateVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
-  assert.equal(yt.status, 'valid-platform')
-  assert.equal(yt.platform, 'youtube')
-  assert.equal(yt.platformLabel, 'YouTube')
-
-  const tt = validateVideoUrl('tiktok.com/@creator/video/12345')
-  assert.equal(tt.status, 'valid-platform')
-  assert.equal(tt.platform, 'tiktok')
-
-  const bad = validateVideoUrl('not a url at all')
-  assert.equal(bad.status, 'invalid')
-
-  const badProto = validateVideoUrl('javascript:alert(1)')
-  assert.equal(badProto.status, 'invalid')
 })
 
 test('isSupportedMediaFile and formatByteSize validate media files cleanly', () => {

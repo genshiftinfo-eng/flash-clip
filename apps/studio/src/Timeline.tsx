@@ -338,15 +338,6 @@ function DenseVideoWave({
   const ref = useRef<HTMLCanvasElement>(null)
   const clampedW = Math.max(16, Math.min(4096, Math.round(width)))
 
-  const [themeTick, setThemeTick] = useState(0)
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    const obs = new MutationObserver(() => setThemeTick((n) => n + 1))
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => obs.disconnect()
-  }, [])
-
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
@@ -361,7 +352,6 @@ function DenseVideoWave({
 
     if (!peaks.length) return
 
-    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
     const baselineY = heightPx
     const maxWaveH = heightPx - 2
     const stepX = clampedW > 1400 ? 2 : 1
@@ -392,27 +382,19 @@ function DenseVideoWave({
     if (started) {
       fillPath.lineTo(clampedW, baselineY)
       fillPath.closePath()
-      ctx.fillStyle = isLight
-        ? muted
-          ? 'rgba(26, 26, 26, 0.14)'
-          : 'rgba(26, 26, 26, 0.28)'
-        : muted
-          ? 'rgba(230, 230, 230, 0.14)'
-          : 'rgba(230, 230, 230, 0.30)'
+      ctx.fillStyle = muted
+        ? 'rgba(123, 73, 217, 0.14)'
+        : 'rgba(123, 73, 217, 0.28)'
       ctx.fill(fillPath)
 
-      ctx.strokeStyle = isLight
-        ? muted
-          ? 'rgba(26, 26, 26, 0.35)'
-          : '#1A1A1A'
-        : muted
-          ? 'rgba(230, 230, 230, 0.35)'
-          : '#A8A8A8'
+      ctx.strokeStyle = muted
+        ? 'rgba(123, 73, 217, 0.42)'
+        : '#7B49D9'
       ctx.lineWidth = 1
       ctx.lineJoin = 'round'
       ctx.stroke(strokePath)
     }
-  }, [peaks, clampedW, muted, themeTick])
+  }, [peaks, clampedW, muted])
 
   return <canvas ref={ref} className="va-wave-canvas" />
 }
@@ -435,15 +417,6 @@ function PrecisionTimeRuler({
   const clampedW = Math.max(60, Math.min(8192, Math.round(width)))
   const showDecimals = tick < 1
 
-  const [themeTick, setThemeTick] = useState(0)
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    const obs = new MutationObserver(() => setThemeTick((n) => n + 1))
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => obs.disconnect()
-  }, [])
-
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -456,12 +429,11 @@ function PrecisionTimeRuler({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, clampedW, heightPx)
 
-    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
-    const minorColor = isLight ? '#C0C0C0' : '#2E2E2E'
-    const majorColor = isLight ? '#737373' : '#555555'
-    const labelColor = isLight ? '#525252' : '#A8A8A8'
-    const barColor = isLight ? '#1A1A1A' : '#E6E6E6'
-    const beatColor = isLight ? 'rgba(26, 26, 26, 0.4)' : 'rgba(230, 230, 230, 0.4)'
+    const minorColor = '#D5CCE8'
+    const majorColor = '#8E80AD'
+    const labelColor = '#594D73'
+    const barColor = '#7B49D9'
+    const beatColor = 'rgba(123, 73, 217, 0.45)'
 
     const minorStep = tick / 5
     const totalMinor = Math.ceil(safeDur / minorStep)
@@ -508,7 +480,7 @@ function PrecisionTimeRuler({
         ctx.fillRect(bx, heightPx - (isBar ? 8 : 5), 1, isBar ? 8 : 5)
       }
     }
-  }, [clampedW, safeDur, tick, showDecimals, beats, bars, themeTick])
+  }, [clampedW, safeDur, tick, showDecimals, beats, bars])
 
   return <canvas ref={canvasRef} className="tl-ruler-canvas" aria-hidden="true" />
 }

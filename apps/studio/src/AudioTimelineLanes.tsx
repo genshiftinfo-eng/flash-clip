@@ -57,14 +57,6 @@ function ClipWaveformCanvas({
 }: ClipWaveformCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const clampedWidth = Math.max(12, Math.min(4096, Math.round(widthPx)));
-  const [themeTick, setThemeTick] = useState(0);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const obs = new MutationObserver(() => setThemeTick((n) => n + 1));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => obs.disconnect();
-  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -79,10 +71,8 @@ function ClipWaveformCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, clampedWidth, heightPx);
 
-    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
-
     if (silences && silences.length > 0 && clip.duration > 0) {
-      ctx.fillStyle = isLight ? 'rgba(26, 26, 26, 0.14)' : 'rgba(230, 230, 230, 0.14)';
+      ctx.fillStyle = 'rgba(36, 26, 56, 0.08)';
       for (const s of silences) {
         const x0 = (s.start / clip.duration) * clampedWidth;
         const x1 = (s.end / clip.duration) * clampedWidth;
@@ -157,22 +147,14 @@ function ClipWaveformCanvas({
       fillPath.lineTo(clampedWidth, baselineY);
       fillPath.closePath();
 
-      ctx.fillStyle = isLight
-        ? clip.muted
-          ? 'rgba(26, 26, 26, 0.14)'
-          : 'rgba(26, 26, 26, 0.28)'
-        : clip.muted
-          ? 'rgba(230, 230, 230, 0.14)'
-          : 'rgba(230, 230, 230, 0.30)';
+      ctx.fillStyle = clip.muted
+        ? 'rgba(123, 73, 217, 0.12)'
+        : 'rgba(123, 73, 217, 0.26)';
       ctx.fill(fillPath);
 
-      ctx.strokeStyle = isLight
-        ? clip.muted
-          ? 'rgba(26, 26, 26, 0.35)'
-          : '#1A1A1A'
-        : clip.muted
-          ? 'rgba(230, 230, 230, 0.35)'
-          : '#A8A8A8';
+      ctx.strokeStyle = clip.muted
+        ? 'rgba(123, 73, 217, 0.40)'
+        : '#7B49D9';
       ctx.lineWidth = 1;
       ctx.lineJoin = 'round';
       ctx.stroke(strokePath);
@@ -180,7 +162,7 @@ function ClipWaveformCanvas({
 
     // Subtle beat ticks for music tracks
     if (role === 'music' && peaks.beatTimestamps.length > 0) {
-      ctx.fillStyle = isLight ? 'rgba(26, 26, 26, 0.35)' : 'rgba(230, 230, 230, 0.35)';
+      ctx.fillStyle = 'rgba(123, 73, 217, 0.48)';
       for (const beat of peaks.beatTimestamps) {
         const localSec = (beat - clip.sourceOffset) / rate;
         if (localSec <= 0 || localSec >= clip.duration) continue;
@@ -218,7 +200,7 @@ function ClipWaveformCanvas({
         }
         ctx.closePath();
       }
-      ctx.fillStyle = 'rgba(7, 8, 10, 0.52)';
+      ctx.fillStyle = 'rgba(123, 73, 217, 0.14)';
       ctx.fill();
 
       ctx.beginPath();
@@ -237,7 +219,7 @@ function ClipWaveformCanvas({
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.strokeStyle = 'rgba(123, 73, 217, 0.72)';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
@@ -260,7 +242,6 @@ function ClipWaveformCanvas({
     pixelsPerSecond,
     role,
     silences,
-    themeTick,
   ]);
 
   return <canvas ref={canvasRef} className="audio-clip-wave-canvas" />;

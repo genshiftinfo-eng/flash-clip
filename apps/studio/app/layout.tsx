@@ -25,13 +25,13 @@ export const metadata: Metadata = {
   },
 }
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('qlipix.theme');var theme=t==='light'?'light':'dark';document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;}catch(e){document.documentElement.dataset.theme='dark';document.documentElement.style.colorScheme='dark';}})();`
+const LIGHT_THEME_INIT = `(function(){try{localStorage.removeItem('qlipix.theme');}catch(e){}document.documentElement.dataset.theme='light';document.documentElement.style.colorScheme='light';})();`
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: LIGHT_THEME_INIT }} />
       </head>
       <body>{children}</body>
     </html>

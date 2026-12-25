@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
-  FolderOpen,
   PlayCircle,
   Record,
   Scissors,
@@ -14,7 +13,7 @@ import { Reveal, SiteFooter, SiteHeader } from './components/SiteChrome'
 import { TemplateTile } from './components/TemplateTile'
 import { FeaturesShowcase } from './components/FeaturesShowcase'
 import { FluidHeroSurface } from './components/FluidHeroSurface'
-import { HeroLinkInput } from './components/HeroLinkInput'
+import { HeroLocalDropzone } from './components/HeroLocalDropzone'
 import { setPendingIntent } from './lib/pendingMedia'
 import { navigateWithTransition, spawnButtonRipple } from './lib/motion/viewTransition'
 
@@ -114,7 +113,7 @@ export function MarketingHome() {
               <h1 className="ql-choreo-heading">Start a new clip</h1>
 
               <div className="ql-choreo-input">
-                <HeroLinkInput
+                <HeroLocalDropzone
                   externalDragActive={dragging}
                   onOpenFiles={openFiles}
                   onBrowseFiles={browseFiles}
@@ -122,17 +121,6 @@ export function MarketingHome() {
               </div>
 
               <div className="ql-quick-actions ql-choreo-actions">
-                <button
-                  type="button"
-                  className="ql-quick-btn"
-                  onClick={browseFiles}
-                >
-                  <FolderOpen size={15} weight="bold" />
-                  <span>Upload file</span>
-                </button>
-                <span className="ql-quick-sep" aria-hidden="true">
-                  ·
-                </span>
                 <button
                   type="button"
                   className="ql-quick-btn"

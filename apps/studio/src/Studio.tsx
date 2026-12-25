@@ -15,14 +15,12 @@ import {
   FilmSlate,
   FolderSimple,
   GearSix,
-  Moon,
   PlayCircle,
   Scissors,
   ShareNetwork,
   SlidersHorizontal,
   SquaresFour,
   Stack,
-  Sun,
   UploadSimple,
   X,
 } from '@phosphor-icons/react'
@@ -65,7 +63,7 @@ import { audioScheduler } from './lib/audio/audio-scheduler'
 import { audioEngineStore } from './lib/audio/audio-store'
 import type { AudioTrackRole } from './lib/audio/types'
 import { apiKeyStore, sanitizeEditForExport } from './lib/api-keys/store'
-import { applyTheme, readStoredTheme, type QlipixTheme } from './lib/theme'
+import { applyTheme } from './lib/theme'
 
 const STUDIO_AUDIO_FILE_RE = /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
 function isDroppedAudioFile(file: File): boolean {
@@ -189,7 +187,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const [splitCompare, setSplitCompare] = useState(false)
   const [eraseId, erase] = useState('')
   const [titleDraft, setTitleDraft] = useState('')
-  const [theme, setTheme] = useState<QlipixTheme>('dark')
 
   const apiSnap = useSyncExternalStore(
     apiKeyStore.subscribe,
@@ -205,16 +202,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
 
   useEffect(() => {
     void apiKeyStore.hydrate()
-    const stored = readStoredTheme()
-    setTheme(stored)
-    applyTheme(stored)
+    applyTheme()
   }, [])
-
-  const toggleTheme = () => {
-    const next: QlipixTheme = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    applyTheme(next)
-  }
 
   const audioSnap = useSyncExternalStore(
     audioEngineStore.subscribeUI,
@@ -1201,15 +1190,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             >
               <GearSix size={16} weight="bold" />
             </button>
-            <button
-              type="button"
-              className="topbar-theme-btn"
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-              onClick={toggleTheme}
-            >
-              {theme === 'dark' ? <Sun size={16} weight="bold" /> : <Moon size={16} weight="bold" />}
-            </button>
           </div>
         </header>
         <div className="editor-empty-stage">
@@ -1342,15 +1322,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             onClick={() => modal('settings')}
           >
             <GearSix size={16} weight="bold" />
-          </button>
-          <button
-            type="button"
-            className="topbar-theme-btn"
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            onClick={toggleTheme}
-          >
-            {theme === 'dark' ? <Sun size={16} weight="bold" /> : <Moon size={16} weight="bold" />}
           </button>
           <button
             type="button"
