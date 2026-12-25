@@ -1,0 +1,34 @@
+[
+  {
+    "id": "gl-directional-warp",
+    "name": "Directional Warp",
+    "author": "pschroen (gl-transitions)",
+    "license": "MIT",
+    "category": "Motion",
+    "uniforms": { "direction": [-1.0, 1.0], "smoothness": 0.5 }
+  },
+  {
+    "id": "gl-simple-zoom",
+    "name": "Simple Zoom",
+    "author": "0gust1 (gl-transitions)",
+    "license": "MIT",
+    "category": "Zoom",
+    "uniforms": { "zoom_quickness": 0.8 }
+  },
+  {
+    "id": "gl-glitch-memories",
+    "name": "Glitch Memories",
+    "author": "Gunnar Roth (gl-transitions)",
+    "license": "MIT",
+    "category": "Glitch",
+    "uniforms": { "intensity": 0.65 }
+  },
+  {
+    "id": "gl-swirl",
+    "name": "Swirl",
+    "author": "Sergey Kosarevsky (gl-transitions)",
+    "license": "MIT",
+    "category": "Motion",
+    "uniforms": { "radius": 1.0, "twist": 8.0 }
+  }
+]

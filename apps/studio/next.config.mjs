@@ -1,7 +1,19 @@
 export default {
   output: 'export',
   devIndicators: false,
-  experimental: { cpus: 2 },
+  productionBrowserSourceMaps: false,
+  experimental: {
+    cpus: 2,
+    preloadEntriesOnStart: false,
+    webpackMemoryOptimizations: true,
+    optimizePackageImports: ['@phosphor-icons/react', 'lucide-react'],
+  },
+  webpack(config, { dev }) {
+    if (dev) {
+      config.cache = false
+    }
+    return config
+  },
   poweredByHeader: false,
   allowedDevOrigins: [
     '**.run.app',

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export type Range = { start: number; end: number }
-export type Word = Range & { text: string }
+export type Word = Range & { text: string; behindSubject?: boolean }
 export type Clip = Range & { id: string; name: string; reason?: string; score?: number }
 export type Info = {
   duration: number
@@ -51,6 +51,18 @@ export type KineticStyle = {
   customFontName?: string
   customFontLabel?: string
 }
+export type OcclusionMode = 'none' | 'behind-subject' | 'auto-hero-behind'
+export type MotionPresetOverrides = {
+  layoutEngine?: string
+  activeWordShader?: string
+  typographyPairId?: string
+  surfaceMaterial?: string
+  paletteId?: string
+  accentColor?: string
+  textColor?: string
+  occlusionMode?: OcclusionMode
+  vocalEcho?: boolean
+}
 export type SpeedRampPresetId = 'none' | 'montage' | 'hero-slowmo' | 'bullet-time' | 'flash-whip' | 'custom'
 export type SpeedRampPoint = {
   x: number
@@ -88,13 +100,11 @@ export type AudioPro = {
   beatDensity: BeatDensity
   ducking: DuckingConfig
 }
-export type ColorPresetId =
-  | 'none'
-  | 'kodak-500t'
-  | 'fuji-2383'
-  | 'bleach-bypass'
-  | 'gold-chrome'
-  | 'noir-tri-x'
+export type ColorPresetId = string
+
+export type HslBandKey = 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta'
+export type HslBand = { h: number; s: number; l: number }
+export type ColorWheelValue = { r: number; g: number; b: number; luma: number }
 export type ColorGrade = {
   enabled: boolean
   preset: ColorPresetId
@@ -105,13 +115,296 @@ export type ColorGrade = {
   contrast: number
   saturation: number
   temperature: number
+  tint?: number
   halation: number
   halationThreshold: number
   bloom: number
   bloomThreshold: number
   grain: number
   vignette: number
+  hsl?: Partial<Record<HslBandKey, HslBand>>
+  wheels?: {
+    lift: ColorWheelValue
+    gamma: ColorWheelValue
+    gain: ColorWheelValue
+    offset: ColorWheelValue
+  }
+  curves?: {
+    luma: number[]
+    r: number[]
+    g: number[]
+    b: number[]
+  }
 }
+
+export type TimelineTrackKind = 'video' | 'audio' | 'adjustment' | 'text' | 'sticker'
+export type TimelineTrack = {
+  id: string
+  label: string
+  kind: TimelineTrackKind
+  index: number
+  muted: boolean
+  solo: boolean
+  locked: boolean
+  hidden: boolean
+  compound?: boolean
+  clipIds?: string[]
+  opacity?: number
+}
+
+export type KeyframeEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'bezier'
+export type Keyframe = {
+  id: string
+  t: number
+  x: number
+  y: number
+  scale: number
+  rotation: number
+  opacity: number
+  easing: KeyframeEasing
+  bezier?: [number, number, number, number]
+}
+
+export type ClipTransform = {
+  rotation: number
+  flipH: boolean
+  flipV: boolean
+  reverse: boolean
+  freezeAt?: number
+  freezeDuration?: number
+  cropTop: number
+  cropRight: number
+  cropBottom: number
+  cropLeft: number
+}
+
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
+  | 'plus-lighter'
+
+export type MaskShape = 'none' | 'rect' | 'circle' | 'rounded' | 'split' | 'star' | 'text'
+export type TrackMatteMode = 'none' | 'alpha' | 'alpha-inverted' | 'luma' | 'luma-inverted'
+
+export type PlacedSticker = {
+  id: string
+  stickerId: string
+  label: string
+  x: number
+  y: number
+  scale: number
+  rotation: number
+  start: number
+  end: number
+  pinnedToTrack?: boolean
+}
+
+export type VisualEffects = {
+  bgRemoval: boolean
+  bgThreshold: number
+  captionsBehindSubject: boolean
+  chromaKey: {
+    enabled: boolean
+    color: string
+    similarity: number
+    smoothness: number
+    spill: number
+  }
+  mask: {
+    shape: MaskShape
+    invert: boolean
+    feather: number
+    x: number
+    y: number
+    scale: number
+    text: string
+    trackMatte: TrackMatteMode
+  }
+  motionTrack: {
+    enabled: boolean
+    x: number
+    y: number
+    label: string
+    points: { t: number; x: number; y: number }[]
+  }
+  transitionIn: string
+  transitionOut: string
+  transitionDuration: number
+  blendMode: BlendMode
+  opacity: number
+  stabilization: number
+  flickerRemoval: 'off' | '50hz' | '60hz' | 'auto'
+  skinSmooth: number
+  filterId: string
+  filterStrength: number
+  overlayId: string
+  overlayOpacity: number
+  motionTemplateId: string
+  stickers: PlacedSticker[]
+}
+
+export type VoiceEffectId =
+  | 'none'
+  | 'studio'
+  | 'warm'
+  | 'radio'
+  | 'deep'
+  | 'bright'
+  | 'echo'
+  | 'megaphone'
+  | 'robot'
+
+export type AudioStudioFx = {
+  noiseReduction: boolean
+  noiseStrength: number
+  lufsTarget: -14 | -16 | -23 | 0
+  voiceEffect: VoiceEffectId
+  pitchSemitones: number
+  vocalIsolation: boolean
+  webgpuOnnxOptIn: boolean
+  sfxPins: { id: string; sfxId: string; name: string; t: number; volume: number }[]
+}
+
+export type CaptionExtras = {
+  lyricsMode: boolean
+  glow: number
+  pillBg: boolean
+  speechBubble: boolean
+  deletedWordIndices: number[]
+}
+
+export type AspectSafeZone = 'none' | 'tiktok' | 'reels' | 'shorts'
+
+export type SerializedSocialComment = {
+  id: string
+  avatarStorageId?: string | null
+  handle: string
+  timeAgo: string
+  text: string
+  likes: string
+  repliesCount?: string
+}
+
+export type SerializedSocialOverlayClip = {
+  id: string
+  templateId: string
+  startTime: number
+  duration: number
+  x: number
+  y: number
+  scale: number
+  rotation: number
+  opacity: number
+  props: {
+    avatarStorageId?: string | null
+    displayName: string
+    handle: string
+    subtext: string
+    verified: boolean
+    postsCount: string
+    followersCount: string
+    followingCount: string
+    headline: string
+    bioText: string
+    gridThumbnailStorageIds?: (string | null)[]
+    buttonIdleText: string
+    buttonActiveText: string
+    showBell: boolean
+    showCursorClick: boolean
+    clickAtRatio: number
+    comments: SerializedSocialComment[]
+    highlightPhrase: string
+    highlightColor: string
+    typingSpeed: number
+    startCount: number
+    endCount: number
+    counterLabel: string
+    confettiColors: string[]
+    theme: 'dark' | 'light'
+    accentColor: string
+    backgroundColor: string
+    textColor: string
+    fontFamily: string
+    borderRadius: number
+    scaleShadow: boolean
+  }
+}
+
+export type SerializedMultiTrackAudio = {
+  tracks: {
+    id: string
+    name: string
+    role: 'video-extracted' | 'voice' | 'music' | 'sfx'
+    volume: number
+    muted: boolean
+    solo: boolean
+    locked: boolean
+    autoDuckTarget: boolean
+    order: number
+  }[]
+  clips: {
+    id: string
+    trackId: string
+    assetId: string
+    startTime: number
+    duration: number
+    sourceOffset: number
+    playbackRate: number
+    volume: number
+    pan: number
+    fadeInSec: number
+    fadeOutSec: number
+    fadeCurve: 'linear' | 'equal-power'
+    muted: boolean
+    dsp: {
+      preset: 'flat' | 'podcast-pro' | 'broadcast-warmth' | 'crisp-narration' | 'radio-lofi'
+      highPassHz: number
+      presenceDb: number
+      deEssDb: number
+      compressorEnabled: boolean
+      compressorThresholdDb: number
+      compressorRatio: number
+      normalizeLufs: -14 | -16 | null
+      computedNormalizeGain: number
+      radioLowPassHz?: number
+    }
+  }[]
+  assets: {
+    id: string
+    name: string
+    mimeType: string
+    duration: number
+    sampleRate: number
+    channels: number
+    storageKey: string
+    integratedLufs?: number
+    beatTimestamps?: number[]
+    sourceVideoClipId?: string
+  }[]
+  duckingConfig?: {
+    enabled: boolean
+    duckAmountDb: number
+    attackMs: number
+    releaseMs: number
+    holdMs: number
+    thresholdDb: number
+  }
+}
+
 export type Edit = {
   layer?: Layer
   range: Range
@@ -129,10 +422,21 @@ export type Edit = {
   title: string
   titleUntil: number
   language: string
+  motionPresetId?: string
+  motionPresetOverrides?: MotionPresetOverrides
   kinetic?: KineticStyle
   speedRamp?: SpeedRamp
   audioPro?: AudioPro
   colorGrade?: ColorGrade
+  tracks?: TimelineTrack[]
+  keyframes?: Keyframe[]
+  transform?: ClipTransform
+  visuals?: VisualEffects
+  audioFx?: AudioStudioFx
+  captionExtras?: CaptionExtras
+  safeZone?: AspectSafeZone
+  socialOverlays?: SerializedSocialOverlayClip[]
+  multiTrackAudio?: SerializedMultiTrackAudio
 }
 export type Project = { revision?: string; asset: Asset; edit: Edit; modified: number }
 export type Format = 'MP4' | 'WebM' | 'WebMAlpha' | 'Copy' | 'M4A' | 'WAV'
@@ -261,7 +565,7 @@ export const projectSchema = z.object({
     y: z.number().min(0).max(1),
     zoom: z.number().min(1).max(4),
   }),
-  words: z.array(z.object({ ...r, text: z.string() })),
+  words: z.array(z.object({ ...r, text: z.string(), behindSubject: z.boolean().optional() })),
   phraseLength: z.number().int().min(1).max(8).optional(),
   style: z.number().int().min(0).max(71),
   size: z.number().min(0.4).max(3),
@@ -279,6 +583,20 @@ export const projectSchema = z.object({
   title: z.string(),
   titleUntil: z.number().nonnegative(),
   language: z.string(),
+  motionPresetId: z.string().max(120).optional(),
+  motionPresetOverrides: z
+    .object({
+      layoutEngine: z.string().max(64).optional(),
+      activeWordShader: z.string().max(64).optional(),
+      typographyPairId: z.string().max(64).optional(),
+      surfaceMaterial: z.string().max(64).optional(),
+      paletteId: z.string().max(64).optional(),
+      accentColor: z.string().max(32).optional(),
+      textColor: z.string().max(32).optional(),
+      occlusionMode: z.enum(['none', 'behind-subject', 'auto-hero-behind']).optional(),
+      vocalEcho: z.boolean().optional(),
+    })
+    .optional(),
   kinetic: z
     .object({
       preset: z.enum([
@@ -343,7 +661,7 @@ export const projectSchema = z.object({
   colorGrade: z
     .object({
       enabled: z.boolean(),
-      preset: z.enum(['none', 'kodak-500t', 'fuji-2383', 'bleach-bypass', 'gold-chrome', 'noir-tri-x']),
+      preset: z.string(),
       lutIntensity: z.number().min(0).max(1),
       customLutId: z.string().optional(),
       customLutName: z.string().optional(),
@@ -351,14 +669,41 @@ export const projectSchema = z.object({
       contrast: z.number().min(-0.5).max(0.5),
       saturation: z.number().min(-1).max(1),
       temperature: z.number().min(-1).max(1),
+      tint: z.number().min(-1).max(1).optional(),
       halation: z.number().min(0).max(1),
       halationThreshold: z.number().min(0.4).max(0.99),
       bloom: z.number().min(0).max(1),
       bloomThreshold: z.number().min(0.4).max(0.99),
       grain: z.number().min(0).max(1),
       vignette: z.number().min(0).max(1),
+      hsl: z.record(z.string(), z.object({ h: z.number(), s: z.number(), l: z.number() })).optional(),
+      wheels: z
+        .object({
+          lift: z.object({ r: z.number(), g: z.number(), b: z.number(), luma: z.number() }),
+          gamma: z.object({ r: z.number(), g: z.number(), b: z.number(), luma: z.number() }),
+          gain: z.object({ r: z.number(), g: z.number(), b: z.number(), luma: z.number() }),
+          offset: z.object({ r: z.number(), g: z.number(), b: z.number(), luma: z.number() }),
+        })
+        .optional(),
+      curves: z
+        .object({
+          luma: z.array(z.number()),
+          r: z.array(z.number()),
+          g: z.array(z.number()),
+          b: z.array(z.number()),
+        })
+        .optional(),
     })
     .optional(),
+  tracks: z.array(z.any()).optional(),
+  keyframes: z.array(z.any()).optional(),
+  transform: z.any().optional(),
+  visuals: z.any().optional(),
+  audioFx: z.any().optional(),
+  captionExtras: z.any().optional(),
+  safeZone: z.enum(['none', 'tiktok', 'reels', 'shorts']).optional(),
+  socialOverlays: z.array(z.any()).optional(),
+  multiTrackAudio: z.any().optional(),
 })
 export function readEdit(json: string, d: number) {
   const e = projectSchema.parse(JSON.parse(json))

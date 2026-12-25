@@ -20,6 +20,7 @@ export type Work = (
   run: (abort: AbortSignal, progress: Progress) => Promise<void>,
 ) => Promise<void>
 import { exportJobs, recover, deleteExport, type ExportSettings } from '../../../packages/storage/jobs'
+import { hasMultiTrackAudioClips, renderMultiTrackMixdownWav } from './lib/audio/audio-exporter'
 export type { ExportSettings }
 export const extension = typeof chrome !== 'undefined' && !!chrome.runtime?.id
 
@@ -203,6 +204,17 @@ export function useMedia(toast: (s: string) => void) {
     stack.current = transient
     redoSet([])
     commit({ ...proj, modified: Date.now(), edit: { ...proj.edit, ...p } })
+  }
+  function rename(nextBase: string) {
+    if (!last.current) return
+    const cleaned = safeName(nextBase.trim())
+    if (!cleaned) return
+    const proj = last.current
+    const extMatch = proj.asset.name.match(/(\.[^.]+)$/)
+    const ext = extMatch ? extMatch[1] : ''
+    const nextName = cleaned.endsWith(ext) ? cleaned : cleaned + ext
+    if (nextName === proj.asset.name) return
+    commit({ ...proj, modified: Date.now(), asset: { ...proj.asset, name: nextName } })
   }
   function history(isUndo: boolean) {
     const from = isUndo ? undoStack : redoStack
@@ -395,7 +407,16 @@ export function useMedia(toast: (s: string) => void) {
   function runExport(request: { project: Project; settings: ExportSettings } | { job: Job }) {
     return work('Preparing export', async (signal, progress) => {
       try {
-        toast(await exportJobs(request, sample.current, signal, progress))
+        toast(
+          await exportJobs(request, sample.current, signal, progress, async (file, config, jobProgress) => {
+            if (!hasMultiTrackAudioClips(config.edit)) return undefined
+            return renderMultiTrackMixdownWav({
+              sourceVideoBlob: file,
+              config,
+              onProgress: jobProgress,
+            })
+          }),
+        )
       } finally {
         await refresh()
       }
@@ -443,6 +464,7 @@ export function useMedia(toast: (s: string) => void) {
     open,
     loadSample,
     patch,
+    rename,
     history,
     canUndo: !!undoStack.length,
     canRedo: !!redoStack.length,

@@ -29,8 +29,17 @@ import { registerAacEncoder } from '@mediabunny/aac-encoder'
 import { clamp, dimensions, place, validMediaUrl, type Info, type Render } from '../shared/model'
 import { directory, read, store } from '../storage'
 import { sequence } from './sequence'
-import { fonts, overlay } from '../caption-engine'
+import { muxWithPreRenderedMixdown } from './mixdownMux'
+import {
+  SubjectSegmenterEngine,
+  evaluateDepthCaptionState,
+  isDepthModeActive,
+  loadAllCaptionFonts,
+  overlay,
+  renderOccludedCaptionFrameAsync,
+} from '../caption-engine'
 import { loadStoredCustomFont } from '../caption-engine/customFonts'
+import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
 import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
 import { buildTimeRemapLUT, isSpeedRampActive } from './speedRamp'
 import { exportSpeedRamped } from './speedRampExport'
@@ -165,7 +174,7 @@ async function ensureAudio() {
     registerAacEncoder()
   }
 }
-async function convert(file: Blob, c: Render, id?: string, pcm = false) {
+async function convert(file: Blob, c: Render, id?: string, pcm = false, mixdownAudio?: Blob) {
   const {
     format,
     quality,
@@ -179,24 +188,25 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
   const input = inputFor(file)
   let layer: OverlayVideo | undefined
   let glComp: WebGL2Compositor | null = null
+  let segmenter: SubjectSegmenterEngine | null = null
   try {
     if (e.layer && !copy && !audio) layer = await loadLayer(e.layer)
-    const hasAudio = !!(await input.getPrimaryAudioTrack())
+    const hasAudio = Boolean(mixdownAudio) || !!(await input.getPrimaryAudioTrack())
     if (audio && !hasAudio) throw Error('This file has no audio.')
     if (hasAudio && !copy && !webm && !pcm && format !== 'WAV') await ensureAudio()
-    if (!copy && !audio && (e.title || (e.captions && e.words.length))) {
-      await Promise.all(
-        Object.entries(fonts).map(async ([name, weight]) => {
-          const face = new FontFace(name, 'url(/runtime/' + name + '.woff2)', { weight })
-          scope.fonts.add(await face.load())
-        }),
-      )
+    if (!copy && !audio && (e.title || (e.captions && e.words.length) || e.socialOverlays?.length)) {
+      await loadAllCaptionFonts(scope.fonts, '/runtime/')
       if (e.kinetic?.customFontId && e.kinetic.customFontName) {
         await loadStoredCustomFont(e.kinetic.customFontId, e.kinetic.customFontName, read, scope.fonts)
       }
       if (e.customFont?.id && e.customFont.name) {
         await loadStoredCustomFont(e.customFont.id, e.customFont.name, read, scope.fonts)
       }
+    }
+    if (mixdownAudio && !pcm && !copy) {
+      const dest = await targetFor(id)
+      await muxWithPreRenderedMixdown(input, mixdownAudio, c, dest.target, report, layer)
+      return await dest.result()
     }
     if (c.joined && !pcm) {
       const dest = await targetFor(id)
@@ -212,11 +222,13 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
     const targetFps = c.fps && c.fps > 0 ? c.fps : undefined
     const effectiveFps = targetFps || info.fps || 30
     const gradeActive = !copy && !audio && isColorGradeActive(e.colorGrade)
+    const hasSocialOverlays = Boolean(e.socialOverlays?.length)
     const draw =
       !copy &&
       !audio &&
       (isAlpha ||
         gradeActive ||
+        hasSocialOverlays ||
         !!layer ||
         !!e.title ||
         (e.captions && e.words.length > 0) ||
@@ -260,6 +272,14 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
     if (draw) {
       const ctx = new OffscreenCanvas(w, h).getContext('2d', { alpha: isAlpha })!
       const overlayOnly = isAlpha && Boolean(c.alphaOverlayOnly)
+      const socialClips = hasSocialOverlays ? await hydrateSocialOverlayClips(e.socialOverlays) : []
+      let bgSnapshotCanvas: OffscreenCanvas | null = null
+      let bgSnapshotCtx: OffscreenCanvasRenderingContext2D | null = null
+      if (!overlayOnly && isDepthModeActive(e)) {
+        segmenter = new SubjectSegmenterEngine()
+        bgSnapshotCanvas = new OffscreenCanvas(w, h)
+        bgSnapshotCtx = bgSnapshotCanvas.getContext('2d')
+      }
       let glCanvas: OffscreenCanvas | null = null
       let stageCanvas: OffscreenCanvas | null = null
       let stageCtx: OffscreenCanvasRenderingContext2D | null = null
@@ -320,7 +340,32 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
             sample.draw(ctx, x, y, dw, dh)
           }
           await layer?.draw(ctx, t)
-          overlay(ctx, e, t)
+          if (
+            segmenter &&
+            bgSnapshotCanvas &&
+            bgSnapshotCtx &&
+            !overlayOnly &&
+            evaluateDepthCaptionState(e, t).renderBehindSubject
+          ) {
+            bgSnapshotCtx.clearRect(0, 0, w, h)
+            bgSnapshotCtx.drawImage(ctx.canvas, 0, 0)
+            await renderOccludedCaptionFrameAsync({
+              ctx,
+              videoSource: bgSnapshotCanvas,
+              placement: { x: 0, y: 0, dw: w, dh: h },
+              edit: e,
+              timeSec: t,
+              segmenter,
+              cacheNamespace: c.asset.id || 'export',
+              skipBackgroundPass: true,
+              paintForegroundCaption: overlay,
+            })
+          } else {
+            overlay(ctx, e, t)
+          }
+          if (socialClips.length) {
+            renderSocialOverlaysFrame(ctx, socialClips, t)
+          }
           return ctx.canvas
         },
       }
@@ -402,6 +447,7 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false) {
     await conversion.execute()
     return await dest.result()
   } finally {
+    segmenter?.dispose()
     glComp?.dispose()
     await layer?.dispose()
     input.dispose()
@@ -514,8 +560,16 @@ async function hls(url: string, id: string) {
   }
 }
 self.onmessage = async ({
-  data: { op, file, config, id, url, stamp },
-}: MessageEvent<{ stamp: number; op: string; file: Blob; config: Render; id: string; url: string }>) => {
+  data: { op, file, config, id, url, stamp, mixdownAudio },
+}: MessageEvent<{
+  stamp: number
+  op: string
+  file: Blob
+  config: Render
+  id: string
+  url: string
+  mixdownAudio?: Blob
+}>) => {
   try {
     if (op === 'validate') {
       const input = inputFor(file)
@@ -636,9 +690,10 @@ self.onmessage = async ({
       const e = config.edit,
         audio = ['M4A', 'WAV'].includes(config.format)
       try {
-        result = await convert(file, config, id)
+        result = await convert(file, config, id, false, mixdownAudio)
       } catch (err) {
         if (
+          mixdownAudio ||
           config.joined ||
           config.format === 'Copy' ||
           config.format === 'WebMAlpha' ||
@@ -647,6 +702,7 @@ self.onmessage = async ({
           Boolean(e.audioPro?.ducking?.enabled) ||
           (!audio &&
             (isColorGradeActive(e.colorGrade) ||
+              Boolean(e.socialOverlays?.length) ||
               e.layer ||
               e.title ||
               (e.captions && e.words.length) ||
@@ -666,7 +722,7 @@ self.onmessage = async ({
             : !audio && isSpeedRampActive(e.speedRamp)
               ? buildTimeRemapLUT(e.speedRamp!, e.range.end - e.range.start).outputDuration
               : e.range.end - e.range.start
-      await check(result, audio, expectedDuration, config.asset.info.audio && !e.muted)
+      await check(result, audio, expectedDuration, Boolean(mixdownAudio) || (config.asset.info.audio && !e.muted))
     }
     postMessage({ result })
   } catch (err) {

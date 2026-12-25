@@ -1,51 +1,59 @@
 import { PauseCuts } from './PauseCuts'
 import { SpeedRampPanel } from './SpeedRampPanel'
 import { AudioProPanel } from './AudioProPanel'
-import { ColorStudioPanel } from './ColorStudioPanel'
 import { LayerControls } from './Layer'
-import { ExportProDeck } from './ExportProDeck'
-import type { ExportPreset } from '../../../packages/media-core/capabilities'
+import { EditMotionSection } from './KeyframeSection'
+import { InspectorAccordion } from './components/VisualPreviewCard'
 import type { Work } from './useMedia'
 import { useState } from 'react'
 import {
-  Plus,
-  Layers3,
-  Trash2,
-  RotateCcw,
-  Play,
-  ChevronDown,
-  ChevronUp,
+  ArrowCounterClockwise,
+  ArrowsLeftRight,
+  CaretDown,
+  CaretUp,
   Check,
-  ZoomIn,
-  ChevronRight,
-  HardDrive,
-  ArrowDownToLine,
-  Pencil,
-  VolumeX,
-  Volume2,
-  FolderInput,
-  Link2,
-} from 'lucide-react'
-import { bytes, clamp, initialFrame, time, type Project, type Range } from '../../../packages/shared/model'
-import { download, type Job, read } from '../../../packages/storage'
+  DownloadSimple,
+  FlipHorizontal,
+  FlipVertical,
+  FolderOpen,
+  Link as LinkIcon,
+  MagnifyingGlassPlus,
+  PencilSimple,
+  Play,
+  Plus,
+  Snowflake,
+  SpeakerHigh,
+  SpeakerSlash,
+  Trash,
+} from '@phosphor-icons/react'
+import {
+  basename,
+  bytes,
+  clamp,
+  initialFrame,
+  time,
+  type BlendMode,
+  type ClipTransform,
+  type MaskShape,
+  type Project,
+  type Range,
+  type TrackMatteMode,
+  type VisualEffects,
+} from '../../../packages/shared/model'
+import { BLEND_MODES, DEFAULT_VISUAL_EFFECTS } from '../../../packages/media-core/visualEffects'
 import { Clock, Icon, Select, Slider, type Controls } from './common'
-export function Source({ c }: { c: Controls }) {
-  const {
-    asset: { info, name },
-  } = c
-  return (
-    <button className="source" onClick={() => c.tool('Media')} title="Choose media">
-      <img src={info.thumbs[0]} alt="" />
-      <span>
-        <strong>{name}</strong>
-        <small>
-          {info.width} × {info.height} <em>·</em> {+info.fps.toFixed(2)} fps
-        </small>
-      </span>
-      <ChevronDown />
-    </button>
-  )
+
+const DEFAULT_TRANSFORM: ClipTransform = {
+  rotation: 0,
+  flipH: false,
+  flipV: false,
+  reverse: false,
+  cropTop: 0,
+  cropRight: 0,
+  cropBottom: 0,
+  cropLeft: 0,
 }
+
 export function SavedClips({
   c,
   preview,
@@ -64,45 +72,35 @@ export function SavedClips({
   const updating = clips.find(
     (clip) => clip.id === selected && (clip.start !== r.start || clip.end !== r.end),
   )
+
   function move(i: number, delta: number) {
     const next = [...clips]
     next.splice(i + delta, 0, ...next.splice(i, 1))
     set({ clips: next })
   }
+
   return (
-    <>
+    <div className="panel-section">
       {updating && (
         <button
+          type="button"
           className="wide secondary"
           onClick={() => {
             set({ clips: clips.map((clip) => (clip === updating ? { ...clip, ...r } : clip)) })
             pick('')
           }}
         >
-          <Check />
+          <Check size={15} weight="regular" />
           Update {updating.name}
         </button>
       )}
-      <div className="row">
-        <h3>
-          Saved clips <span className="badge">{clips.length}</span>
-        </h3>
-        {!!clips.length && (
-          <button className="mini" onClick={() => c.modal('export')}>
-            Export <ChevronRight />
-          </button>
-        )}
-      </div>
       {!clips.length ? (
-        <div className="empty">
-          <Layers3 />
-          <strong>No clips yet</strong>
-          <p>Save a selection to export multiple clips at once.</p>
-        </div>
+        <div className="empty-state">No clips</div>
       ) : (
         <div className="saved-list">
-          <div className="reel-time">
-            <span>Sequence</span> {time(clips.reduce((n, clip) => n + clip.end - clip.start, 0))}
+          <div className="row duration">
+            <span>Total</span>
+            <b>{time(clips.reduce((n, clip) => n + clip.end - clip.start, 0))}</b>
           </div>
           {clips.map((clip, i) => (
             <div
@@ -129,8 +127,9 @@ export function SavedClips({
               ) : (
                 <>
                   <button
-                    className="saved"
-                    title={clip.reason || clip.name}
+                    type="button"
+                    className="clip-main-btn"
+                    title={clip.name}
                     onClick={() => {
                       pick(clip.id)
                       select(clip)
@@ -150,18 +149,17 @@ export function SavedClips({
                           ]
                         }
                       />
-                      <b>{String(i + 1).padStart(2, '0')}</b>
                     </div>
-                    <span>
+                    <div className="media-item-copy">
                       <strong>{clip.name}</strong>
                       <small>
                         {time(clip.start, false)} – {time(clip.end, false)}
-                        {clip.score != null ? ' · ' + clip.score + '/100' : ''}
                       </small>
-                    </span>
+                    </div>
                   </button>
                   <div className="clip-actions row">
                     <button
+                      type="button"
                       className="mini"
                       aria-label={'Preview ' + clip.name}
                       onClick={() => {
@@ -169,39 +167,317 @@ export function SavedClips({
                         preview(clip)
                       }}
                     >
-                      <Play fill="currentColor" />
-                      {(clip.end - clip.start).toFixed(2)}s
+                      <Play size={12} weight="fill" />
+                      {(clip.end - clip.start).toFixed(1)}s
                     </button>
                     <div className="spacer" />
-                    <div className="clip-order">
-                      {i > 0 && (
-                        <Icon label="Move clip up" onClick={() => move(i, -1)}>
-                          <ChevronUp />
-                        </Icon>
-                      )}
-                      {i + 1 < clips.length && (
-                        <Icon label="Move clip down" onClick={() => move(i, 1)}>
-                          <ChevronDown />
-                        </Icon>
-                      )}
-                    </div>
-                    <Icon label="Rename clip" onClick={() => edit(clip.id)}>
-                      <Pencil />
+                    {i > 0 && (
+                      <Icon label="Move up" onClick={() => move(i, -1)}>
+                        <CaretUp size={15} weight="regular" />
+                      </Icon>
+                    )}
+                    {i + 1 < clips.length && (
+                      <Icon label="Move down" onClick={() => move(i, 1)}>
+                        <CaretDown size={15} weight="regular" />
+                      </Icon>
+                    )}
+                    <Icon label="Rename" onClick={() => edit(clip.id)}>
+                      <PencilSimple size={15} weight="regular" />
                     </Icon>
                     <Icon
-                      label="Remove clip"
+                      label="Remove"
                       onClick={() => set({ clips: clips.filter((x) => x.id !== clip.id) })}
                     >
-                      <Trash2 />
+                      <Trash size={15} weight="regular" />
                     </Icon>
                   </div>
                 </>
               )}
-              {clip.reason && <p>{clip.reason}</p>}
             </div>
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+export type EditSubTab = 'trim' | 'frame' | 'motion' | 'cutout' | 'enhance' | 'clips'
+
+function CutoutAndMaskSection({ c }: { c: Controls }) {
+  const { e, set } = c
+  const v: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
+  const patch = (p: Partial<VisualEffects>) => set({ visuals: { ...v, ...p } })
+
+  return (
+    <>
+      <InspectorAccordion
+        title="AI Subject Cutout"
+        badge={v.bgRemoval ? 'On' : undefined}
+        defaultOpen
+      >
+        <div className="setting">
+          <span>Remove Background</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={v.bgRemoval}
+            className={'switch ' + (v.bgRemoval ? 'enabled' : '')}
+            onClick={() => patch({ bgRemoval: !v.bgRemoval })}
+          >
+            <i />
+          </button>
+        </div>
+        {v.bgRemoval && (
+          <>
+            <div className="setting">
+              <span>Captions Behind Subject</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={v.captionsBehindSubject}
+                className={'switch ' + (v.captionsBehindSubject ? 'enabled' : '')}
+                onClick={() => patch({ captionsBehindSubject: !v.captionsBehindSubject })}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="setting">
+              <span>Edge Sensitivity</span>
+              <Slider
+                label="Cutout sensitivity"
+                min={0.1}
+                max={0.9}
+                step={0.01}
+                value={v.bgThreshold}
+                change={(bgThreshold) => patch({ bgThreshold })}
+              />
+              <output>{Math.round(v.bgThreshold * 100)}%</output>
+            </div>
+          </>
+        )}
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Chroma Key (Green Screen)"
+        badge={v.chromaKey.enabled ? 'On' : undefined}
+        defaultOpen={v.chromaKey.enabled}
+      >
+        <div className="setting">
+          <span>Enable Chroma Key</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={v.chromaKey.enabled}
+            className={'switch ' + (v.chromaKey.enabled ? 'enabled' : '')}
+            onClick={() => patch({ chromaKey: { ...v.chromaKey, enabled: !v.chromaKey.enabled } })}
+          >
+            <i />
+          </button>
+        </div>
+        {v.chromaKey.enabled && (
+          <>
+            <div className="setting">
+              <span>Key Color</span>
+              <input
+                type="color"
+                aria-label="Chroma key color"
+                value={v.chromaKey.color}
+                onChange={(ev) => patch({ chromaKey: { ...v.chromaKey, color: ev.target.value } })}
+              />
+            </div>
+            <div className="setting">
+              <span>Tolerance</span>
+              <Slider
+                label="Chroma similarity"
+                min={0.05}
+                max={0.85}
+                step={0.01}
+                value={v.chromaKey.similarity}
+                change={(similarity) => patch({ chromaKey: { ...v.chromaKey, similarity } })}
+              />
+              <output>{Math.round(v.chromaKey.similarity * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Spill Suppress</span>
+              <Slider
+                label="Spill suppression"
+                min={0}
+                max={1}
+                step={0.01}
+                value={v.chromaKey.spill}
+                change={(spill) => patch({ chromaKey: { ...v.chromaKey, spill } })}
+              />
+              <output>{Math.round(v.chromaKey.spill * 100)}%</output>
+            </div>
+          </>
+        )}
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Shape Mask & Track Matte"
+        badge={v.mask.shape !== 'none' ? v.mask.shape : undefined}
+        defaultOpen={v.mask.shape !== 'none'}
+      >
+        <div className="preset-grid-2">
+          {(
+            [
+              ['none', 'None'],
+              ['circle', 'Circle'],
+              ['rect', 'Rectangle'],
+              ['rounded', 'Rounded'],
+              ['split', 'Split Wipe'],
+              ['star', 'Star'],
+              ['text', 'Text Mask'],
+            ] as [MaskShape, string][]
+          ).map(([shape, label]) => (
+            <button
+              key={shape}
+              type="button"
+              className={'preset-btn' + (v.mask.shape === shape ? ' on' : '')}
+              onClick={() => patch({ mask: { ...v.mask, shape } })}
+            >
+              <strong>{label}</strong>
+            </button>
+          ))}
+        </div>
+
+        {v.mask.shape === 'text' && (
+          <div>
+            <label>Mask Text</label>
+            <input
+              value={v.mask.text}
+              placeholder="QLIPIX"
+              onChange={(ev) => patch({ mask: { ...v.mask, text: ev.target.value } })}
+            />
+          </div>
+        )}
+
+        {v.mask.shape !== 'none' && (
+          <>
+            <div className="setting">
+              <span>Scale</span>
+              <Slider
+                label="Mask scale"
+                min={0.15}
+                max={1}
+                step={0.01}
+                value={v.mask.scale}
+                change={(scale) => patch({ mask: { ...v.mask, scale } })}
+              />
+              <output>{Math.round(v.mask.scale * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Center X</span>
+              <Slider
+                label="Mask X"
+                min={0}
+                max={1}
+                step={0.01}
+                value={v.mask.x}
+                change={(x) => patch({ mask: { ...v.mask, x } })}
+              />
+              <output>{Math.round(v.mask.x * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Center Y</span>
+              <Slider
+                label="Mask Y"
+                min={0}
+                max={1}
+                step={0.01}
+                value={v.mask.y}
+                change={(y) => patch({ mask: { ...v.mask, y } })}
+              />
+              <output>{Math.round(v.mask.y * 100)}%</output>
+            </div>
+            <div className="setting">
+              <span>Invert Mask</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={v.mask.invert}
+                className={'switch ' + (v.mask.invert ? 'enabled' : '')}
+                onClick={() => patch({ mask: { ...v.mask, invert: !v.mask.invert } })}
+              >
+                <i />
+              </button>
+            </div>
+          </>
+        )}
+
+        <div>
+          <label>Track Matte Mode</label>
+          <Select
+            label="Track Matte"
+            value={v.mask.trackMatte}
+            options={{
+              none: 'None',
+              alpha: 'Alpha Matte',
+              'alpha-inverted': 'Alpha Inverted',
+              luma: 'Luma Matte',
+              'luma-inverted': 'Luma Inverted',
+            }}
+            change={(val) => patch({ mask: { ...v.mask, trackMatte: val as TrackMatteMode } })}
+          />
+        </div>
+      </InspectorAccordion>
+    </>
+  )
+}
+
+function EnhanceSection({ c }: { c: Controls }) {
+  const { e, set } = c
+  const v: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
+  const patch = (p: Partial<VisualEffects>) => set({ visuals: { ...v, ...p } })
+
+  return (
+    <>
+      <InspectorAccordion
+        title="Stabilization & De-Flicker"
+        badge={v.stabilization > 0 ? `${Math.round(v.stabilization * 100)}%` : undefined}
+        defaultOpen
+      >
+        <div className="setting">
+          <span>Stabilization</span>
+          <Slider
+            label="Video stabilization"
+            min={0}
+            max={1}
+            step={0.02}
+            value={v.stabilization}
+            change={(stabilization) => patch({ stabilization })}
+          />
+          <output>{Math.round(v.stabilization * 100)}%</output>
+        </div>
+        <div>
+          <label>Flicker Removal</label>
+          <Select
+            label="Flicker Removal"
+            value={v.flickerRemoval}
+            options={{ off: 'Off', auto: 'Auto De-Flicker', '50hz': '50 Hz (PAL)', '60hz': '60 Hz (NTSC)' }}
+            change={(val) => patch({ flickerRemoval: val as VisualEffects['flickerRemoval'] })}
+          />
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Portrait Retouch"
+        badge={v.skinSmooth > 0 ? `${Math.round(v.skinSmooth * 100)}%` : undefined}
+        defaultOpen
+      >
+        <div className="setting">
+          <span>Subtle Skin Smooth</span>
+          <Slider
+            label="Subtle skin smooth"
+            min={0}
+            max={1}
+            step={0.02}
+            value={v.skinSmooth}
+            change={(skinSmooth) => patch({ skinSmooth })}
+          />
+          <output>{Math.round(v.skinSmooth * 100)}%</output>
+        </div>
+      </InspectorAccordion>
     </>
   )
 }
@@ -211,17 +487,17 @@ export function Trim({
   add,
   mark,
   preview,
-  autoOpenPauses = false,
-  autoOpenSpeedRamp = false,
-  showSavedClips = true,
+  projects,
+  subTab,
+  onSubTab,
 }: {
   c: Controls
   preview: (r: Range) => void
   add: () => void
   mark: (s: 'start' | 'end') => void
-  autoOpenPauses?: boolean
-  autoOpenSpeedRamp?: boolean
-  showSavedClips?: boolean
+  projects: Project[]
+  subTab: EditSubTab
+  onSubTab: (tab: EditSubTab) => void
 }) {
   const {
     asset: { info },
@@ -238,152 +514,355 @@ export function Trim({
     set({ range: { ...r, [side]: t } })
     seek(t)
   }
+
+  const handleReset = () => {
+    if (subTab === 'frame') {
+      set({ frame: initialFrame, transform: DEFAULT_TRANSFORM, title: '', layer: undefined })
+    } else if (subTab === 'cutout') {
+      const cur = c.e.visuals ?? DEFAULT_VISUAL_EFFECTS
+      set({
+        visuals: {
+          ...cur,
+          bgRemoval: false,
+          captionsBehindSubject: false,
+          chromaKey: DEFAULT_VISUAL_EFFECTS.chromaKey,
+          mask: DEFAULT_VISUAL_EFFECTS.mask,
+        },
+      })
+    } else if (subTab === 'enhance') {
+      const cur = c.e.visuals ?? DEFAULT_VISUAL_EFFECTS
+      set({
+        visuals: {
+          ...cur,
+          stabilization: 0,
+          flickerRemoval: 'off',
+          skinSmooth: 0,
+        },
+      })
+    } else {
+      select({ start: 0, end: info.duration })
+    }
+  }
+
   return (
     <>
-      <div className="row panel-title">
-        <h2>Trim clip</h2>
-        <Icon label="Reset trim" onClick={() => select({ start: 0, end: info.duration })}>
-          <RotateCcw />
+      <div className="panel-head">
+        <h2>Edit</h2>
+        <Icon
+          label={subTab === 'frame' ? 'Reset frame' : subTab === 'cutout' ? 'Reset cutout' : subTab === 'enhance' ? 'Reset cleanup' : 'Reset trim'}
+          onClick={handleReset}
+        >
+          <ArrowCounterClockwise size={15} weight="regular" />
         </Icon>
       </div>
-      <Source c={c} />
-      <div className="trim-fields">
-        {(['start', 'end'] as const).map((s) => (
-          <div key={s} className="field">
-            <label>{s === 'start' ? 'Start time' : 'End time'}</label>
-            <div className="time-input">
-              <Clock label={s + ' time'} value={r[s]} onChange={(v) => change(s, v)} />
-              <button title={'Set ' + s + ' at playhead'} onClick={() => mark(s)}>
-                {s === 'start' ? 'I' : 'O'}
-              </button>
-            </div>
-          </div>
+
+      <div className="ed-subtabs" role="tablist" aria-label="Edit tools">
+        {(
+          [
+            ['trim', 'Trim'],
+            ['frame', 'Frame'],
+            ['motion', 'Motion'],
+            ['cutout', 'Cutout'],
+            ['enhance', 'Enhance'],
+            ['clips', 'Clips'],
+          ] as [EditSubTab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={subTab === id}
+            className={'ed-subtab' + (subTab === id ? ' on' : '')}
+            onClick={() => onSubTab(id)}
+          >
+            {label}
+          </button>
         ))}
       </div>
-      <div className="row duration">
-        <span>Duration</span>
-        <b>{time(r.end - r.start)}</b>
-      </div>
-      <button className="wide secondary" onClick={add}>
-        <Plus />
-        Add to clips
-      </button>
-      <PauseCuts c={c} defaultOpen={autoOpenPauses} />
-      <SpeedRampPanel c={c} defaultOpen={autoOpenSpeedRamp} />
-      {showSavedClips && (
+
+      {subTab === 'trim' && (
         <>
-          <hr />
-          <SavedClips c={c} preview={preview} />
+          <div className="panel-section">
+            <span className="section-title">Trim range</span>
+            {(['start', 'end'] as const).map((s) => (
+              <div className="scrub-time-row" key={s}>
+                <span className="scrub-time-label">{s === 'start' ? 'In' : 'Out'}</span>
+                <div className="scrub-time-right">
+                  <Clock
+                    label={s + ' time'}
+                    value={r[s]}
+                    min={s === 'start' ? 0 : Math.min(r.start + 1 / info.fps, info.duration)}
+                    max={s === 'start' ? Math.max(0, r.end - 1 / info.fps) : info.duration}
+                    onChange={(v) => change(s, v)}
+                  />
+                  <button
+                    type="button"
+                    className="scrub-tag-btn"
+                    title={s === 'start' ? 'Set In (I)' : 'Set Out (O)'}
+                    onClick={() => mark(s)}
+                  >
+                    {s === 'start' ? 'I' : 'O'}
+                  </button>
+                </div>
+              </div>
+            ))}
+            <div className="row duration">
+              <span>Duration</span>
+              <b>{time(r.end - r.start)}</b>
+            </div>
+            <button type="button" className="wide secondary" onClick={add}>
+              <Plus size={15} weight="regular" />
+              Save clip
+            </button>
+          </div>
+
+          <PauseCuts c={c} />
+          <SpeedRampPanel c={c} />
         </>
       )}
+
+      {subTab === 'frame' && <Frame projects={projects} c={c} embedded />}
+      {subTab === 'motion' && <EditMotionSection c={c} />}
+      {subTab === 'cutout' && <CutoutAndMaskSection c={c} />}
+      {subTab === 'enhance' && <EnhanceSection c={c} />}
+      {subTab === 'clips' && <SavedClips c={c} preview={preview} />}
     </>
   )
 }
+
 export function Frame({
   c,
   projects,
-  autoOpenColorStudio = false,
-  splitCompare = false,
-  onToggleSplitCompare,
+  embedded = false,
 }: {
   c: Controls
   projects: Project[]
-  autoOpenColorStudio?: boolean
-  splitCompare?: boolean
-  onToggleSplitCompare?: (next?: boolean) => void
+  embedded?: boolean
 }) {
-  const { e, set } = c,
+  const { e, t, set, toast } = c,
     f = e.frame
+  const tr: ClipTransform = e.transform ?? DEFAULT_TRANSFORM
+  const vis: VisualEffects = e.visuals ?? DEFAULT_VISUAL_EFFECTS
   const patch = (p: Partial<typeof f>) => set({ frame: { ...f, ...p } })
+  const patchTransform = (p: Partial<ClipTransform>) => set({ transform: { ...tr, ...p } })
+  const patchVisuals = (p: Partial<VisualEffects>) => set({ visuals: { ...vis, ...p } })
+
   return (
     <>
-      <div className="row panel-title">
-        <h2>Frame</h2>
-        <Icon
-          label="Reset frame"
-          onClick={() => set({ frame: initialFrame, title: '', layer: undefined, colorGrade: undefined })}
-        >
-          <RotateCcw />
-        </Icon>
-      </div>
-      <ColorStudioPanel
-        c={c}
-        defaultOpen={autoOpenColorStudio}
-        splitCompare={splitCompare}
-        onToggleSplitCompare={onToggleSplitCompare}
-      />
-      <hr />
-      <label>Aspect ratio</label>
-      <div className="ratio-grid">
-        {['Source', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9'].map((r) => {
-          const [w, h] = r.split(':').map(Number),
-            ratio = w / h || c.asset.info.width / c.asset.info.height
-          return (
-            <button
-              key={r}
-              aria-pressed={f.ratio === r}
-              className={f.ratio === r ? 'on' : ''}
-              onClick={() => patch({ ratio: r })}
-            >
-              <i style={{ width: Math.min(20, 16 * ratio), height: Math.min(16, 20 / ratio) }} />
-              {r}
-            </button>
-          )
-        })}
-      </div>
-      <label>Framing</label>
-      <Select
-        label="Framing"
-        value={f.mode}
-        options={['Auto', 'Fill', 'Fit']}
-        change={(v) => patch({ mode: v as typeof f.mode })}
-      />
-      {f.mode === 'Auto' && <p>Follows areas of high visual detail when cropping horizontally.</p>}
-      {f.mode !== 'Auto' &&
-        (['x', 'y'] as const).map((k) => (
-          <div className="row setting" key={k}>
-            <span>{k === 'x' ? 'Horizontal' : 'Vertical'}</span>
-            <Slider label={k} min={0} max={1} step={0.01} value={f[k]} change={(n) => patch({ [k]: n })} />
-          </div>
-        ))}
-      <div className="row setting">
-        <span>
-          <ZoomIn /> {f.zoom.toFixed(2)}×
-        </span>
-        <Slider
-          label="Frame zoom"
-          min={1}
-          max={4}
-          step={0.01}
-          value={f.zoom}
-          change={(zoom) => patch({ zoom })}
-        />
-      </div>
-      <hr />
-      <h3>Opening title</h3>
-      <input
-        placeholder="Add a title"
-        dir="auto"
-        aria-label="Opening title"
-        value={e.title}
-        onChange={(ev) => set({ title: ev.target.value })}
-      />
-      {e.title && (
-        <>
-          <label>Show for (seconds)</label>
-          <input
-            type="number"
-            min={0}
-            aria-label="Title duration in seconds"
-            value={e.titleUntil}
-            onChange={(ev) => set({ titleUntil: Math.max(0, +ev.target.value) })}
-          />
-        </>
+      {!embedded && (
+        <div className="panel-head">
+          <h2>Frame</h2>
+          <Icon
+            label="Reset frame"
+            onClick={() => set({ frame: initialFrame, transform: DEFAULT_TRANSFORM, title: '', layer: undefined })}
+          >
+            <ArrowCounterClockwise size={15} weight="regular" />
+          </Icon>
+        </div>
       )}
-      <LayerControls c={c} projects={projects} />
+
+      <InspectorAccordion title="Aspect Ratio & Framing" badge={f.ratio} defaultOpen>
+        <div className="ratio-grid">
+          {['Source', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9'].map((r) => {
+            const [w, h] = r.split(':').map(Number),
+              ratio = w / h || c.asset.info.width / c.asset.info.height
+            return (
+              <button
+                type="button"
+                key={r}
+                aria-pressed={f.ratio === r}
+                className={f.ratio === r ? 'on' : ''}
+                onClick={() => patch({ ratio: r })}
+              >
+                <i style={{ width: Math.min(20, 16 * ratio), height: Math.min(16, 20 / ratio) }} />
+                {r}
+              </button>
+            )
+          })}
+        </div>
+
+        <div>
+          <label>Framing</label>
+          <Select
+            label="Framing"
+            value={f.mode}
+            options={['Auto', 'Fill', 'Fit']}
+            change={(v) => patch({ mode: v as typeof f.mode })}
+          />
+        </div>
+
+        {f.mode !== 'Auto' &&
+          (['x', 'y'] as const).map((k) => (
+            <div className="setting" key={k}>
+              <span>{k === 'x' ? 'Horizontal' : 'Vertical'}</span>
+              <Slider label={k} min={0} max={1} step={0.01} value={f[k]} change={(n) => patch({ [k]: n })} />
+              <output>{Math.round(f[k] * 100)}%</output>
+            </div>
+          ))}
+
+        <div className="setting">
+          <span>
+            <MagnifyingGlassPlus size={14} weight="regular" />
+            Zoom
+          </span>
+          <Slider
+            label="Frame zoom"
+            min={1}
+            max={4}
+            step={0.01}
+            value={f.zoom}
+            change={(zoom) => patch({ zoom })}
+          />
+          <output>{f.zoom.toFixed(2)}×</output>
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Transform & Crop"
+        badge={tr.rotation ? `${tr.rotation}°` : undefined}
+        defaultOpen={false}
+      >
+        <div className="ed-chip-row">
+          <button
+            type="button"
+            className={'mini' + (tr.freezeAt !== undefined ? ' on' : '')}
+            onClick={() => {
+              if (tr.freezeAt !== undefined) {
+                patchTransform({ freezeAt: undefined })
+                toast('Cleared freeze frame')
+              } else {
+                patchTransform({ freezeAt: Number(t.toFixed(2)), freezeDuration: 2 })
+                toast(`Freeze frame set at ${t.toFixed(2)}s (2s hold)`)
+              }
+            }}
+          >
+            <Snowflake size={12} weight="regular" />
+            Freeze
+          </button>
+          <button
+            type="button"
+            className={'mini' + (tr.reverse ? ' on' : '')}
+            onClick={() => {
+              patchTransform({ reverse: !tr.reverse })
+              toast(!tr.reverse ? 'Reverse playback enabled' : 'Normal playback direction')
+            }}
+          >
+            <ArrowsLeftRight size={12} weight="regular" />
+            Reverse
+          </button>
+          <button
+            type="button"
+            className={'mini' + (tr.flipH ? ' on' : '')}
+            onClick={() => patchTransform({ flipH: !tr.flipH })}
+          >
+            <FlipHorizontal size={12} weight="regular" />
+            Flip H
+          </button>
+          <button
+            type="button"
+            className={'mini' + (tr.flipV ? ' on' : '')}
+            onClick={() => patchTransform({ flipV: !tr.flipV })}
+          >
+            <FlipVertical size={12} weight="regular" />
+            Flip V
+          </button>
+        </div>
+
+        <div className="setting">
+          <span>Rotation</span>
+          <Slider
+            label="Clip rotation"
+            min={-180}
+            max={180}
+            step={1}
+            value={tr.rotation}
+            change={(rotation) => patchTransform({ rotation })}
+          />
+          <output>{tr.rotation}°</output>
+        </div>
+        <div className="setting">
+          <span>Crop Vertical</span>
+          <Slider
+            label="Crop top/bottom"
+            min={0}
+            max={35}
+            step={1}
+            value={tr.cropTop}
+            change={(v) => patchTransform({ cropTop: v, cropBottom: v })}
+          />
+          <output>{tr.cropTop}%</output>
+        </div>
+        <div className="setting">
+          <span>Crop Horizontal</span>
+          <Slider
+            label="Crop left/right"
+            min={0}
+            max={35}
+            step={1}
+            value={tr.cropLeft}
+            change={(v) => patchTransform({ cropLeft: v, cropRight: v })}
+          />
+          <output>{tr.cropLeft}%</output>
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion
+        title="Compositing & Blend"
+        badge={vis.blendMode !== 'normal' || vis.opacity < 1 ? `${Math.round(vis.opacity * 100)}%` : undefined}
+        defaultOpen={false}
+      >
+        <div>
+          <label>Blend Mode</label>
+          <Select
+            label="Blend Mode"
+            value={vis.blendMode}
+            options={Object.fromEntries(BLEND_MODES.map((b) => [b.id, b.label]))}
+            change={(val) => patchVisuals({ blendMode: val as BlendMode })}
+          />
+        </div>
+        <div className="setting">
+          <span>Opacity</span>
+          <Slider
+            label="Clip opacity"
+            min={0.05}
+            max={1}
+            step={0.01}
+            value={vis.opacity}
+            change={(opacity) => patchVisuals({ opacity })}
+          />
+          <output>{Math.round(vis.opacity * 100)}%</output>
+        </div>
+      </InspectorAccordion>
+
+      <InspectorAccordion title="Opening Title & PiP Layer" defaultOpen={Boolean(e.title || e.layer)}>
+        <div className="panel-section">
+          <span className="section-title">Opening title</span>
+          <input
+            placeholder="Add title"
+            dir="auto"
+            aria-label="Opening title"
+            value={e.title}
+            onChange={(ev) => set({ title: ev.target.value })}
+          />
+          {e.title && (
+            <div>
+              <label>Seconds</label>
+              <input
+                type="number"
+                min={0}
+                aria-label="Title duration in seconds"
+                value={e.titleUntil}
+                onChange={(ev) => set({ titleUntil: Math.max(0, +ev.target.value) })}
+              />
+            </div>
+          )}
+        </div>
+        <LayerControls c={c} projects={projects} />
+      </InspectorAccordion>
     </>
   )
 }
+
 export function Media({
   c,
   projects,
@@ -399,54 +878,59 @@ export function Media({
 }) {
   return (
     <>
-      <h2 className="panel-title">Media</h2>
-      <button className="wide primary" onClick={pick}>
-        <FolderInput />
-        Import files
-      </button>
-      <button className="wide secondary" onClick={() => c.modal('import')}>
-        <Link2 />
-        Paste media link
-      </button>
-      <hr />
-      <h3>Local projects</h3>
-      {!projects.length && <p>Imported files and edits are stored in this browser.</p>}
-      {projects.map((p) => (
-        <div className="row" key={p.asset.id}>
-          <button className="source" onClick={() => open(p.asset.id)}>
-            <img src={p.asset.info.thumbs[0]} alt="" />
-            <span>
-              <strong>{p.asset.name}</strong>
-              <small>
-                {time(p.asset.info.duration, false)} · {bytes(p.asset.bytes)}
-              </small>
-            </span>
-            {c.asset.id === p.asset.id && <Check />}
-          </button>
-          <Icon label="Delete project" onClick={() => erase(p.asset.id)}>
-            <Trash2 />
-          </Icon>
-        </div>
-      ))}
-      <hr />
-      <h3>Sample footage</h3>
-      <button className="source" onClick={() => open('sample')}>
-        <img src="/lunar.jpg" alt="" />
-        <span>
-          <strong>Lunar Orbit.mp4</strong>
-          <small>NASA / GSFC · 00:30</small>
-        </span>
-      </button>
-      <p>
-        Edited from NASA’s{' '}
-        <a href="https://svs.gsfc.nasa.gov/4619/" target="_blank" rel="noreferrer">
-          Tour of the Moon
-        </a>{' '}
-        with an original instrumental score.
-      </p>
+      <div className="panel-section">
+        <button type="button" className="wide primary" onClick={pick}>
+          <FolderOpen size={15} weight="regular" />
+          Import files
+        </button>
+        <button type="button" className="wide secondary" onClick={() => c.modal('import')}>
+          <LinkIcon size={15} weight="regular" />
+          Open link
+        </button>
+      </div>
+
+      <div className="panel-section">
+        <span className="section-title">Projects</span>
+        <button
+          type="button"
+          className={'media-item' + (c.asset.id === 'sample' ? ' active' : '')}
+          onClick={() => open('sample')}
+        >
+          <img src="/lunar.jpg" alt="" />
+          <div className="media-item-copy">
+            <strong>Lunar Orbit</strong>
+            <small>00:30</small>
+          </div>
+          {c.asset.id === 'sample' && <Check size={15} weight="regular" />}
+        </button>
+        {projects
+          .filter((p) => p.asset.id !== 'sample')
+          .map((p) => (
+            <div className="row" key={p.asset.id}>
+              <button
+                type="button"
+                className={'media-item' + (c.asset.id === p.asset.id ? ' active' : '')}
+                onClick={() => open(p.asset.id)}
+              >
+                <img src={p.asset.info.thumbs[0]} alt="" />
+                <div className="media-item-copy">
+                  <strong>{basename(p.asset.name)}</strong>
+                  <small>
+                    {time(p.asset.info.duration, false)} · {bytes(p.asset.bytes)}
+                  </small>
+                </div>
+                {c.asset.id === p.asset.id && <Check size={15} weight="regular" />}
+              </button>
+              <Icon label="Delete project" onClick={() => erase(p.asset.id)}>
+                <Trash size={15} weight="regular" />
+              </Icon>
+            </div>
+          ))}
+      </div>
     </>
   )
 }
+
 export function AudioPanel({
   c,
   extract,
@@ -460,102 +944,30 @@ export function AudioPanel({
 }) {
   return (
     <>
-      <h2 className="panel-title">Audio</h2>
-      <Source c={c} />
+      <div className="panel-head">
+        <h2>Audio</h2>
+      </div>
       {c.asset.info.audio ? (
         <>
           <AudioProPanel c={c} file={file} work={work} />
-          <hr />
-          <button className="wide secondary" onClick={() => c.set({ muted: !c.e.muted })}>
-            {c.e.muted ? <Volume2 /> : <VolumeX />}
-            {c.e.muted ? 'Include' : 'Mute'} audio
-          </button>
-          <p>Applies to playback and video exports. Audio-only exports always use the original track.</p>
-          <button className="wide secondary" onClick={extract}>
-            <ArrowDownToLine />
-            Extract audio
-          </button>
+          <div className="panel-section">
+            <button type="button" className="wide secondary" onClick={() => c.set({ muted: !c.e.muted })}>
+              {c.e.muted ? (
+                <SpeakerHigh size={15} weight="regular" />
+              ) : (
+                <SpeakerSlash size={15} weight="regular" />
+              )}
+              {c.e.muted ? 'Unmute audio' : 'Mute audio'}
+            </button>
+            <button type="button" className="wide secondary" onClick={extract}>
+              <DownloadSimple size={15} weight="regular" />
+              Extract audio
+            </button>
+          </div>
         </>
       ) : (
-        <p>This source has no audio track.</p>
+        <div className="empty-state">No audio track</div>
       )}
-    </>
-  )
-}
-export function Exports({
-  jobs,
-  retry,
-  erase,
-  c,
-  onLaunchPreset,
-  onOpenDialog,
-  alphaPreview = false,
-  onToggleAlphaPreview,
-}: {
-  jobs: Job[]
-  retry: (job: Job) => void
-  erase: (job: Job) => void
-  c: Controls
-  onLaunchPreset?: (preset: ExportPreset) => void
-  onOpenDialog?: () => void
-  alphaPreview?: boolean
-  onToggleAlphaPreview?: () => void
-}) {
-  return (
-    <>
-      <h2 className="panel-title">Exports</h2>
-      {onLaunchPreset && onOpenDialog && onToggleAlphaPreview && (
-        <ExportProDeck
-          c={c}
-          onLaunchPreset={onLaunchPreset}
-          onOpenDialog={onOpenDialog}
-          alphaPreview={alphaPreview}
-          onToggleAlphaPreview={onToggleAlphaPreview}
-        />
-      )}
-      <p>Validated files stay in this browser until removed or site data is cleared.</p>
-      {!jobs.length && (
-        <div className="empty">
-          <HardDrive />
-          No exports yet
-        </div>
-      )}
-      {jobs.map((j) => (
-        <div key={j.id} className="job">
-          <div className="row">
-            <strong title={j.name}>{j.name}</strong>
-            <Icon label="Delete export" onClick={() => erase(j)}>
-              <Trash2 />
-            </Icon>
-          </div>
-          <small>
-            {j.status}
-            {j.size ? ' · ' + bytes(j.size) : ''}
-          </small>
-          {j.error && <p>{j.error}</p>}
-          {j.batch && ['Canceled', 'Failed', 'Interrupted'].includes(j.status) && (
-            <button className="wide secondary" onClick={() => retry(j)}>
-              <RotateCcw />
-              Retry export
-            </button>
-          )}
-          {j.size && (
-            <button
-              className="wide secondary"
-              onClick={async () => {
-                try {
-                  download(await read(j.id), j.name)
-                } catch {
-                  c.toast('Local export is unavailable.')
-                }
-              }}
-            >
-              <ArrowDownToLine />
-              Download
-            </button>
-          )}
-        </div>
-      ))}
     </>
   )
 }

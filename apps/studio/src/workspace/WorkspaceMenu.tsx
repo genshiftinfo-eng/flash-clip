@@ -1,15 +1,15 @@
 'use client'
 import { useEffect, useRef } from 'react'
 import {
+  ArrowCounterClockwise,
+  ArrowUpRight,
   Check,
-  Columns2,
-  ExternalLink,
-  LayoutGrid,
-  PanelsTopLeft,
-  RotateCcw,
-  Rows2,
-  Smartphone,
-} from 'lucide-react'
+  Columns,
+  DeviceMobile,
+  Layout,
+  Rows,
+  SquaresFour,
+} from '@phosphor-icons/react'
 import {
   DOCK_PANEL_IDS,
   PANEL_SPECS,
@@ -30,10 +30,10 @@ type Props = {
   onClose: () => void
 }
 
-const PRESET_ICONS: Record<WorkspacePresetId, typeof LayoutGrid> = {
-  default: Columns2,
-  'timeline-focus': Rows2,
-  'vertical-shorts': Smartphone,
+const PRESET_ICONS: Record<WorkspacePresetId, typeof SquaresFour> = {
+  default: Columns,
+  'timeline-focus': Rows,
+  'vertical-shorts': DeviceMobile,
 }
 
 export function WorkspaceMenu({
@@ -83,7 +83,7 @@ export function WorkspaceMenu({
     >
       <div className="workspace-popover-head">
         <span className="workspace-popover-eyebrow">
-          <PanelsTopLeft />
+          <Layout size={14} weight="regular" />
           Workspace Presets
         </span>
         <kbd title="Press backtick to maximize or restore the hovered panel">`</kbd>
@@ -105,12 +105,12 @@ export function WorkspaceMenu({
                 onClose()
               }}
             >
-              <Glyph />
+              <Glyph size={16} weight={active ? 'duotone' : 'regular'} />
               <span className="workspace-preset-copy">
                 <strong>{preset.name}</strong>
                 <small>{preset.description}</small>
               </span>
-              {active && <Check className="workspace-check" />}
+              {active && <Check size={14} weight="bold" className="workspace-check" />}
             </button>
           )
         })}
@@ -152,12 +152,12 @@ export function WorkspaceMenu({
             onClose()
           }}
         >
-          <RotateCcw />
+          <ArrowCounterClockwise size={14} weight="regular" />
           Reset Layout
         </button>
         {showToolsLink && (
           <a href="/tools" className="workspace-action-btn" role="menuitem">
-            <ExternalLink />
+            <ArrowUpRight size={14} weight="regular" />
             All Tools Directory
           </a>
         )}

@@ -1,6 +1,6 @@
 'use client'
 import { memo, useEffect, useRef, useState } from 'react'
-import { Check, FileType, Play, RotateCcw, Sparkles, Type, X } from 'lucide-react'
+import { ArrowCounterClockwise, Check, TextT, X } from '@phosphor-icons/react'
 import {
   DEFAULT_KINETIC,
   KINETIC_PRESETS,
@@ -16,6 +16,15 @@ import { registerFontBuffer, sanitizeFontFamily } from '../../../packages/captio
 import { store } from '../../../packages/storage'
 import type { KineticStyle } from '../../../packages/shared/model'
 import { Icon, Select, Slider, type Controls } from './common'
+
+const CLEAN_KINETIC_NAMES: Record<string, string> = {
+  'spring-pop': 'Pop',
+  'karaoke-pill': 'Highlight',
+  'punch-scale': 'Scale',
+  'slide-snap': 'Slide',
+  'typewriter-beam': 'Type',
+  'word-glow': 'Glow',
+}
 
 const KineticCard = memo(function KineticCard({
   meta,
@@ -35,7 +44,7 @@ const KineticCard = memo(function KineticCard({
     const ctx = canvasRef.current?.getContext('2d')
     if (!ctx) return
     const sample = createKineticPreset(meta.id)
-    const words = ['FRAME', 'ACCURATE', 'KINETIC']
+    const words = ['CHASE', 'THE', 'LIGHT']
     let stopped = false
     let timer = 0
 
@@ -78,11 +87,10 @@ const KineticCard = memo(function KineticCard({
       <span className="artwork">
         <img src={thumb} alt="" loading="lazy" />
         <canvas ref={canvasRef} width="480" height="270" aria-hidden="true" />
-        {selected && <Check />}
+        {selected && <Check size={14} weight="bold" />}
       </span>
       <span className="kinetic-card-meta">
-        <strong>{meta.name}</strong>
-        <small>{meta.tag}</small>
+        <span>{CLEAN_KINETIC_NAMES[meta.id] ?? meta.name}</span>
       </span>
     </button>
   )
@@ -97,6 +105,8 @@ export function KineticPanel({ c }: { c: Controls }) {
   const updateKinetic = (patch: Partial<KineticStyle>) => {
     set({
       captions: true,
+      motionPresetId: undefined,
+      motionPresetOverrides: undefined,
       kinetic: {
         ...kinetic,
         ...patch,
@@ -113,39 +123,29 @@ export function KineticPanel({ c }: { c: Controls }) {
       strokeColor: kinetic.strokeColor,
       strokeWidth: kinetic.strokeWidth,
     })
-    set({ captions: true, kinetic: next })
-    const word = e.words.find((w) => w.end > e.range.start && w.start < e.range.end)
-    if (word && (active(e.words, t) < 0 || t < e.range.start || t >= e.range.end)) {
+    const seededWords = e.words.length
+      ? e.words
+      : splitWords('Above the horizon. Chase the light.', {
+          start: e.range.start,
+          end: Math.min(e.range.end, Math.max(e.range.start + 3, e.range.start + 6)),
+        })
+    set({
+      words: seededWords,
+      captions: true,
+      motionPresetId: undefined,
+      motionPresetOverrides: undefined,
+      kinetic: next,
+    })
+    const word = seededWords.find((w) => w.end > e.range.start && w.start < e.range.end)
+    if (word && (active(seededWords, t) < 0 || t < e.range.start || t >= e.range.end)) {
       const startAt = Math.max(word.start, e.range.start)
       seek(startAt + Math.min(0.18, Math.max(0.04, (word.end - startAt) * 0.45)))
     }
   }
 
-  const loadDemoCaptions = () => {
-    const start = e.range.start
-    const end = Math.min(e.range.end, start + 8)
-    const demoWords = splitWords(
-      'Above the horizon. Chase the light. Every frame rendered locally. Zero watermarks.',
-      { start, end: Math.max(start + 2, end) },
-    )
-    const nextKinetic =
-      kinetic.preset === 'none' ? createKineticPreset('spring-pop') : kinetic
-    set({
-      words: demoWords,
-      captions: true,
-      phraseLength: 3,
-      position: 74,
-      size: 1.15,
-      kinetic: nextKinetic,
-    })
-    const first = demoWords[0]
-    seek(first.start + Math.min(0.18, Math.max(0.04, (first.end - first.start) * 0.45)))
-    toast('Loaded kinetic demo captions into timeline.')
-  }
-
   const handleFontUpload = async (file: File) => {
     if (!/\.(ttf|woff2|woff|otf)$/i.test(file.name)) {
-      toast('Choose a .ttf, .woff2, .woff, or .otf font file.')
+      toast('Choose a font file.')
       return
     }
     try {
@@ -168,60 +168,40 @@ export function KineticPanel({ c }: { c: Controls }) {
               customFontLabel: file.name,
             }
       set({ captions: true, kinetic: next })
-      toast(`Loaded custom font: ${file.name}`)
+      toast(`Loaded ${file.name}`)
     } catch {
-      toast('Could not parse this font file. Try a standard .ttf or .woff2 font.')
+      toast('Could not load font.')
     }
   }
 
   return (
-    <div className="kinetic-panel">
-      {!e.words.length && (
-        <div className="kinetic-empty-cta">
-          <p>No timed words yet. Load sample kinetic captions or transcribe in Create.</p>
-          <button type="button" className="primary wide" onClick={loadDemoCaptions}>
-            <Play fill="currentColor" />
-            Load demo kinetic captions
-          </button>
-        </div>
-      )}
-
-      <div className="row kinetic-header">
-        <span className="kinetic-label">
-          <Sparkles />
-          Deterministic Engine · f(t)
-        </span>
-        {isKineticOn && (
-          <button
-            type="button"
-            className="mini"
-            onClick={() => set({ kinetic: undefined })}
-            title="Switch back to classic caption styles"
-          >
-            <RotateCcw />
-            Classic
-          </button>
-        )}
-      </div>
-
-      <div className="kinetic-grid" role="group" aria-label="Kinetic animation presets">
-        {KINETIC_PRESETS.map((meta, idx) => (
-          <KineticCard
-            key={meta.id}
-            meta={meta}
-            thumb={asset.info.thumbs[(idx * 4 + 2) % Math.max(1, asset.info.thumbs.length)] || '/lunar.jpg'}
-            selected={kinetic.preset === meta.id}
-            onSelect={() => selectPreset(meta.id)}
-          />
-        ))}
-      </div>
-
-      <div className="type-mixer">
+    <>
+      <div className="panel-section">
         <div className="row">
-          <strong>
-            <Type />
-            Kinetic controls
-          </strong>
+          <span className="section-title">Presets</span>
+          {isKineticOn && (
+            <button type="button" className="mini" onClick={() => set({ kinetic: undefined })}>
+              <ArrowCounterClockwise size={15} weight="regular" />
+              Off
+            </button>
+          )}
+        </div>
+        <div className="kinetic-grid" role="group" aria-label="Kinetic presets">
+          {KINETIC_PRESETS.map((meta, idx) => (
+            <KineticCard
+              key={meta.id}
+              meta={meta}
+              thumb={asset.info.thumbs[(idx * 4 + 2) % Math.max(1, asset.info.thumbs.length)] || '/lunar.jpg'}
+              selected={kinetic.preset === meta.id}
+              onSelect={() => selectPreset(meta.id)}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="panel-section">
+        <div className="row">
+          <span className="section-title">Motion</span>
           <button
             type="button"
             className="mini"
@@ -239,8 +219,8 @@ export function KineticPanel({ c }: { c: Controls }) {
           </button>
         </div>
 
-        <div className="kinetic-swatches">
-          <span className="swatch-label">Highlight</span>
+        <div className="row">
+          <span className="section-title">Highlight</span>
           <div className="swatch-row">
             {KINETIC_SWATCHES.map((sw) => (
               <button
@@ -248,8 +228,7 @@ export function KineticPanel({ c }: { c: Controls }) {
                 type="button"
                 className={'swatch' + (kinetic.accentColor.toUpperCase() === sw.value ? ' on' : '')}
                 style={{ backgroundColor: sw.value }}
-                title={sw.label}
-                aria-label={'Highlight color ' + sw.label}
+                aria-label={sw.label}
                 aria-pressed={kinetic.accentColor.toUpperCase() === sw.value}
                 onClick={() =>
                   updateKinetic({
@@ -259,10 +238,10 @@ export function KineticPanel({ c }: { c: Controls }) {
                 }
               />
             ))}
-            <label className="swatch-picker" title="Custom highlight color">
+            <label className="swatch-picker">
               <input
                 type="color"
-                aria-label="Custom highlight hex color"
+                aria-label="Custom highlight color"
                 value={kinetic.accentColor}
                 onChange={(ev) =>
                   updateKinetic({
@@ -275,8 +254,8 @@ export function KineticPanel({ c }: { c: Controls }) {
           </div>
         </div>
 
-        <div className="row">
-          <span>Active scale</span>
+        <div className="setting">
+          <span>Scale</span>
           <Slider
             label="Active word scale"
             min={1}
@@ -293,10 +272,10 @@ export function KineticPanel({ c }: { c: Controls }) {
           <output>{kinetic.activeScale.toFixed(2)}×</output>
         </div>
 
-        <div className="row">
-          <span>Spring bounce</span>
+        <div className="setting">
+          <span>Bounce</span>
           <Slider
-            label="Spring bounce intensity"
+            label="Spring bounce"
             min={5}
             max={24}
             step={1}
@@ -311,10 +290,10 @@ export function KineticPanel({ c }: { c: Controls }) {
           <output>{Math.round(((29 - kinetic.springDamping - 5) / 19) * 100)}%</output>
         </div>
 
-        <div className="row">
+        <div className="setting">
           <span>Stroke</span>
           <Slider
-            label="Outline stroke width"
+            label="Stroke width"
             min={0}
             max={0.24}
             step={0.01}
@@ -329,10 +308,10 @@ export function KineticPanel({ c }: { c: Controls }) {
           <output>{Math.round(kinetic.strokeWidth * 100)}%</output>
         </div>
 
-        <div className="row">
-          <span>Text size</span>
+        <div className="setting">
+          <span>Size</span>
           <Slider
-            label="Kinetic text size"
+            label="Text size"
             min={0.5}
             max={2}
             step={0.05}
@@ -342,10 +321,10 @@ export function KineticPanel({ c }: { c: Controls }) {
           <output>{Math.round(e.size * 100)}%</output>
         </div>
 
-        <div className="row">
+        <div className="setting">
           <span>Position</span>
           <Slider
-            label="Vertical caption position"
+            label="Vertical position"
             min={8}
             max={92}
             step={1}
@@ -355,8 +334,8 @@ export function KineticPanel({ c }: { c: Controls }) {
           <output>{e.position}%</output>
         </div>
 
-        <div className="row">
-          <span>Words / line</span>
+        <div className="setting">
+          <span>Words</span>
           <Slider
             label="Words per line"
             min={1}
@@ -368,13 +347,13 @@ export function KineticPanel({ c }: { c: Controls }) {
           <output>{e.phraseLength ?? 4}</output>
         </div>
 
-        <div className="row">
+        <div className="setting">
           <span>Uppercase</span>
           <button
             type="button"
             role="switch"
             aria-checked={kinetic.uppercase}
-            aria-label="Uppercase kinetic captions"
+            aria-label="Uppercase"
             className={'switch ' + (kinetic.uppercase ? 'enabled' : '')}
             onClick={() =>
               updateKinetic({
@@ -388,15 +367,12 @@ export function KineticPanel({ c }: { c: Controls }) {
         </div>
       </div>
 
-      <div className="font-loader-box">
+      <div className="panel-section">
         <div className="row">
-          <strong>
-            <FileType />
-            Studio &amp; custom font
-          </strong>
+          <span className="section-title">Font</span>
           {kinetic.customFontLabel && (
             <Icon
-              label="Remove custom font"
+              label="Clear custom font"
               onClick={() =>
                 updateKinetic({
                   customFontId: undefined,
@@ -405,15 +381,13 @@ export function KineticPanel({ c }: { c: Controls }) {
                 })
               }
             >
-              <X />
+              <X size={15} weight="regular" />
             </Icon>
           )}
         </div>
         <Select
-          label="Kinetic font family"
-          options={Object.fromEntries(
-            STUDIO_FONTS.map((f) => [f.id, f.id ? `${f.label} · ${f.category}` : 'Preset default']),
-          )}
+          label="Font family"
+          options={Object.fromEntries(STUDIO_FONTS.map((f) => [f.id, f.id ? f.label : 'Default']))}
           value={e.captionFont ?? ''}
           change={(v) =>
             set({
@@ -442,16 +416,11 @@ export function KineticPanel({ c }: { c: Controls }) {
             if (file) void handleFontUpload(file)
           }}
         />
-        <button
-          type="button"
-          className="secondary wide"
-          onClick={() => fontInput.current?.click()}
-        >
-          <FileType />
-          {kinetic.customFontLabel ? kinetic.customFontLabel : 'Upload local .ttf / .woff2 font'}
+        <button type="button" className="secondary wide" onClick={() => fontInput.current?.click()}>
+          <TextT size={15} weight="regular" />
+          {kinetic.customFontLabel || 'Upload font'}
         </button>
-        <p>Bundled studio fonts and local uploads render identically in live preview and 4K / Alpha exports.</p>
       </div>
-    </div>
+    </>
   )
 }

@@ -14,7 +14,14 @@ import {
   type Target,
 } from 'mediabunny'
 import { clamp, dimensions, place, type Render } from '../shared/model'
-import { overlay } from '../caption-engine'
+import {
+  SubjectSegmenterEngine,
+  evaluateDepthCaptionState,
+  isDepthModeActive,
+  overlay,
+  renderOccludedCaptionFrameAsync,
+} from '../caption-engine'
+import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
 import { probeEncoderSupport, recommendedBitrateMbps } from './capabilities'
 import { buildTimeRemapLUT, speedAtSourceTime, timeStretchAudioChunk } from './speedRamp'
 import { applySidechainDuckingToPcm, computeDuckingEnvelope } from './audioPro'
@@ -70,6 +77,15 @@ export async function exportSpeedRamped(
   const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d', { alpha: isAlpha })!
   const overlayOnly = isAlpha && Boolean(c.alphaOverlayOnly)
+  const socialClips = e.socialOverlays?.length ? await hydrateSocialOverlayClips(e.socialOverlays) : []
+  let segmenter: SubjectSegmenterEngine | null = null
+  let bgSnapshotCanvas: OffscreenCanvas | null = null
+  let bgSnapshotCtx: OffscreenCanvasRenderingContext2D | null = null
+  if (!overlayOnly && isDepthModeActive(e)) {
+    segmenter = new SubjectSegmenterEngine()
+    bgSnapshotCanvas = new OffscreenCanvas(w, h)
+    bgSnapshotCtx = bgSnapshotCanvas.getContext('2d')
+  }
   const gradeActive = !overlayOnly && isColorGradeActive(e.colorGrade)
   let glCanvas: OffscreenCanvas | null = null
   let glComp: WebGL2Compositor | null = null
@@ -209,7 +225,32 @@ export async function exportSpeedRamped(
         }
 
         await layer?.draw(ctx, spec.centerSrcTime)
-        overlay(ctx, e, spec.centerSrcTime)
+        if (
+          segmenter &&
+          bgSnapshotCanvas &&
+          bgSnapshotCtx &&
+          !overlayOnly &&
+          evaluateDepthCaptionState(e, spec.centerSrcTime).renderBehindSubject
+        ) {
+          bgSnapshotCtx.clearRect(0, 0, w, h)
+          bgSnapshotCtx.drawImage(ctx.canvas, 0, 0)
+          await renderOccludedCaptionFrameAsync({
+            ctx,
+            videoSource: bgSnapshotCanvas,
+            placement: { x: 0, y: 0, dw: w, dh: h },
+            edit: e,
+            timeSec: spec.centerSrcTime,
+            segmenter,
+            cacheNamespace: c.asset.id || 'speed-ramp',
+            skipBackgroundPass: true,
+            paintForegroundCaption: overlay,
+          })
+        } else {
+          overlay(ctx, e, spec.centerSrcTime)
+        }
+        if (socialClips.length) {
+          renderSocialOverlaysFrame(ctx, socialClips, spec.centerSrcTime)
+        }
 
         await videoSource.add(spec.outTime, frameDur, { keyFrame: i % Math.round(effectiveFps * 2) === 0 })
         if (i % 4 === 0 || i === specs.length - 1) {
@@ -304,6 +345,7 @@ export async function exportSpeedRamped(
     await output.cancel().catch(() => {})
     throw err
   } finally {
+    segmenter?.dispose()
     glComp?.dispose()
   }
 }

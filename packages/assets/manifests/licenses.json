@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-24T17:50:21.484Z",
+  "notices": [
+    {
+      "name": "Slay Cinematic LUTs",
+      "category": "Color LUTs",
+      "license": "CC BY 4.0",
+      "url": "https://github.com/slaycamera/luts",
+      "attribution": "Mandatory attribution: Slay Cinematic LUTs by slaycamera.com (CC BY 4.0)."
+    },
+    {
+      "name": "FableCut / Qlipix Engine Core",
+      "category": "Editor Core",
+      "license": "MIT",
+      "url": "https://github.com/zainaxes/flash-clip",
+      "attribution": "Qlipix & Flash Clip MIT contributors."
+    },
+    {
+      "name": "Vysmo Visual Primitives",
+      "category": "WebGL2 Shaders",
+      "license": "MIT",
+      "url": "https://vysmo.dev",
+      "attribution": "60 endpoint-correct transitions and 30 HDR multi-pass filters (MIT)."
+    },
+    {
+      "name": "GL Transitions",
+      "category": "WebGL2 Shaders",
+      "license": "MIT",
+      "url": "https://gl-transitions.com",
+      "attribution": "DirectionalWarp, SimpleZoom, GlitchMemories, Swirl (MIT)."
+    },
+    {
+      "name": "Pmndrs Postprocessing",
+      "category": "WebGL2 Shaders",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/postprocessing",
+      "attribution": "Anamorphic bloom, chromatic aberration, LUT3D pass, ACES tone mapping, grain, vignette, god rays (MIT)."
+    },
+    {
+      "name": "WebGL Video Glitch Effects",
+      "category": "WebGL2 Shaders",
+      "license": "WTFPL / Public Domain",
+      "url": "https://github.com/UstymUkhman/video-glitch",
+      "attribution": "Ustym Ukhman video glitch shaders (WTFPL / Public Domain)."
+    },
+    {
+      "name": "OpenShaders",
+      "category": "WebGL2 Shaders",
+      "license": "MIT",
+      "url": "https://github.com/openshaders/openshaders",
+      "attribution": "Procedural light, grain, and texture shaders (MIT)."
+    },
+    {
+      "name": "DAEDAL Whoosh Library",
+      "category": "Sound Effects",
+      "license": "CC0 1.0",
+      "url": "https://daedal.art/resources/whoosh-library/",
+      "attribution": "102 stereo whooshes (CC0 1.0 Universal)."
+    },
+    {
+      "name": "Wyzowl SFX Kit",
+      "category": "Sound Effects",
+      "license": "CC0 1.0",
+      "url": "https://github.com/wyzowl/sfx-kit",
+      "attribution": "320 motion-graphics SFX with sync points (CC0 1.0)."
+    },
+    {
+      "name": "Soundza SoundKit (SFX Only)",
+      "category": "Sound Effects",
+      "license": "CC0 1.0 / MIT",
+      "url": "https://github.com/soundza/soundkit",
+      "attribution": "425 transitions, risers, impacts, and UI SFX only; music beds excluded."
+    },
+    {
+      "name": "Earshot SFX Lite",
+      "category": "Sound Effects",
+      "license": "MIT",
+      "url": "https://github.com/Dodai0419/earshot-sfx-lite",
+      "attribution": "252 transitions, swishes, impacts, and typing SFX (MIT)."
+    },
+    {
+      "name": "Barty Motion Graphics SFX",
+      "category": "Sound Effects",
+      "license": "CC0 1.0",
+      "url": "https://github.com/Robj1925/free-sfx-library",
+      "attribution": "109 silence-trimmed Vox-style motion-graphics SFX (CC0 1.0)."
+    },
+    {
+      "name": "Smol-Cube (.smcube Format)",
+      "category": "Color LUTs",
+      "license": "MIT / Unlicense",
+      "url": "https://github.com/aras-p/smol-cube",
+      "attribution": "Float16 binary 3D LUT format inspired by Aras Pranckevičius smol-cube."
+    },
+    {
+      "name": "G'MIC Film LUTs",
+      "category": "Color LUTs",
+      "license": "MIT",
+      "url": "https://github.com/YahiaAngelo/Film-Luts",
+      "attribution": "Cinema and documentary print film LUT collection (MIT)."
+    },
+    {
+      "name": "M-MODE Tri-X 400",
+      "category": "Color LUTs",
+      "license": "MIT",
+      "url": "https://github.com/monoproxy/m-mode-luts",
+      "attribution": "t3mujinpack Tri-X 400 33-point .cube LUT (MIT)."
+    },
+    {
+      "name": "Opus Motion Library",
+      "category": "Motion Templates",
+      "license": "MIT",
+      "url": "https://github.com/topics/motion-graphics",
+      "attribution": "Parameterized lower thirds, stat counters, word-slam hooks, charts (MIT)."
+    },
+    {
+      "name": "GiveMotion Engine",
+      "category": "Motion Templates",
+      "license": "MIT",
+      "url": "https://github.com/givemotion/givemotion",
+      "attribution": "Frame-accurate HTML/CSS motion composition primitives (MIT)."
+    },
+    {
+      "name": "Motion Canvas",
+      "category": "Motion Templates",
+      "license": "MIT",
+      "url": "https://motioncanvas.io",
+      "attribution": "Documentary diagram and timeline callout scene-graph primitives (MIT)."
+    },
+    {
+      "name": "Phosphor Icons",
+      "category": "Icons & Stickers",
+      "license": "MIT",
+      "url": "https://phosphoricons.com",
+      "attribution": "@phosphor-icons/react icon family (MIT)."
+    },
+    {
+      "name": "Pqoqubbw Animated Lucide / AnimateIcons / Its Hover",
+      "category": "Icons & Stickers",
+      "license": "MIT",
+      "url": "https://lucide.dev",
+      "attribution": "Animated vector callout micro-animations (MIT)."
+    },
+    {
+      "name": "Microsoft Fluent Emoji (Flat, 3D, Animated)",
+      "category": "Icons & Stickers",
+      "license": "MIT",
+      "url": "https://github.com/microsoft/fluentui-emoji",
+      "attribution": "Microsoft Corporation Fluent Emoji assets (MIT)."
+    },
+    {
+      "name": "dotLottie Web",
+      "category": "Icons & Stickers",
+      "license": "MIT",
+      "url": "https://github.com/LottieFiles/dotlottie-web",
+      "attribution": "@lottiefiles/dotlottie-web WASM player (MIT)."
+    },
+    {
+      "name": "Flag Icons",
+      "category": "Icons & Stickers",
+      "license": "MIT",
+      "url": "https://github.com/lipis/flag-icons",
+      "attribution": "flag-icons SVG collection (MIT)."
+    },
+    {
+      "name": "Tscaps Templates (Presets Only)",
+      "category": "Captions",
+      "license": "MIT",
+      "url": "https://github.com/topics/captions",
+      "attribution": "MIT presets/templates and presets/graphics only; AGPL-3.0 studio code strictly excluded."
+    },
+    {
+      "name": "Capite Subtitle Presets",
+      "category": "Captions",
+      "license": "MIT",
+      "url": "https://github.com/topics/subtitles",
+      "attribution": "27 word-timed animated subtitle presets (MIT)."
+    },
+    {
+      "name": "Remotion Captions Themes",
+      "category": "Captions",
+      "license": "MIT",
+      "url": "https://www.remotion.dev/docs/captions",
+      "attribution": "11 spring-physics kinetic caption themes (MIT)."
+    },
+    {
+      "name": "Broadcast Variable Fonts",
+      "category": "Fonts",
+      "license": "OFL-1.1",
+      "url": "https://fonts.google.com",
+      "attribution": "Anton, Bebas Neue, Oswald, Space Grotesk, Inter, Playfair Display, Noto Sans, Noto Nastaliq Urdu (SIL Open Font License 1.1)."
+    }
+  ]
+}

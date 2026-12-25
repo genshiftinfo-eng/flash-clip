@@ -1,0 +1,98 @@
+{
+  "generatedAt": "2026-12-24T17:50:21.640Z",
+  "categories": {
+    "shaders": {
+      "total": 107,
+      "transitions": 64,
+      "filters": 43,
+      "outPath": "packages/assets/manifests/shaders.json"
+    },
+    "sfx": {
+      "total": 1208,
+      "transcodedCount": 0,
+      "rejectedMusicCount": 0,
+      "ffmpegAvailable": true,
+      "manifestPath": "packages/assets/manifests/sfx.json"
+    },
+    "luts": {
+      "total": 13,
+      "manifestPath": "packages/assets/manifests/luts.json",
+      "stageDir": ".assets-stage/v1/luts"
+    },
+    "motionTemplates": {
+      "total": 10,
+      "outPath": "packages/assets/manifests/motion-templates.json"
+    },
+    "stickers": {
+      "total": 66,
+      "outPath": "packages/assets/manifests/stickers.json"
+    },
+    "captionsAndFonts": {
+      "captions": 44,
+      "fonts": 8
+    },
+    "noticesCount": 27
+  },
+  "unresolvedExternalReposSkipped": [
+    {
+      "name": "Vysmo Visual Primitives",
+      "reason": "No owner/repo URL supplied; implemented native MIT WebGL2 shader primitives directly in packages/media-core/src/shaders/."
+    },
+    {
+      "name": "Opus Motion Library",
+      "reason": "No owner/repo URL supplied; implemented parameterized MIT scene-graph templates in packages/media-core/src/motion-templates/."
+    },
+    {
+      "name": "Tscaps Templates",
+      "reason": "No owner/repo URL supplied; implemented strictly MIT caption presets in packages/caption-engine/src/presets/ with zero AGPL studio files."
+    },
+    {
+      "name": "Capite",
+      "reason": "No owner/repo URL supplied; implemented 27 MIT word-timed presets in packages/caption-engine/src/presets/."
+    },
+    {
+      "name": "Pqoqubbw Animated Lucide / AnimateIcons / Its Hover",
+      "reason": "No owner/repo URL supplied; implemented MIT animated SVG callouts with --d time-freezing in packages/media-core/src/stickers/animatedVectors.ts."
+    }
+  ],
+  "audit": {
+    "passed": true,
+    "violations": [],
+    "totalRaw": 877368,
+    "totalGzip": 150729,
+    "manifestFiles": {
+      "captions.json": {
+        "rawBytes": 5209,
+        "gzipBytes": 1129
+      },
+      "fonts.json": {
+        "rawBytes": 1665,
+        "gzipBytes": 371
+      },
+      "licenses.json": {
+        "rawBytes": 6833,
+        "gzipBytes": 1873
+      },
+      "luts.json": {
+        "rawBytes": 6844,
+        "gzipBytes": 1038
+      },
+      "motion-templates.json": {
+        "rawBytes": 3653,
+        "gzipBytes": 542
+      },
+      "sfx.json": {
+        "rawBytes": 815136,
+        "gzipBytes": 141299
+      },
+      "shaders.json": {
+        "rawBytes": 26922,
+        "gzipBytes": 3149
+      },
+      "stickers.json": {
+        "rawBytes": 11106,
+        "gzipBytes": 1328
+      }
+    }
+  }
+}

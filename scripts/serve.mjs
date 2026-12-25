@@ -7,6 +7,7 @@ import { localMedia } from './local-media.mjs'
 const media = localMedia()
 const root = realpathSync(process.env.ROOT || 'apps/studio/out')
 const releases = resolve('dist/delivery')
+const assetStage = resolve('.assets-stage')
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
@@ -25,6 +26,10 @@ const types = {
   '.json': 'application/json',
   '.zip': 'application/zip',
   '.m3u8': 'application/vnd.apple.mpegurl',
+  '.opus': 'audio/ogg; codecs=opus',
+  '.smcube': 'application/octet-stream',
+  '.webp': 'image/webp',
+  '.lottie': 'application/zip',
 }
 const server = createServer((req, res) => {
   if (media && req.url === '/_local/media') return void media(req, res)
@@ -38,12 +43,19 @@ const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost')
     const pathname = decodeURIComponent(url.pathname)
     const delivery = pathname === '/downloads' || pathname.startsWith('/downloads/')
-    const base = delivery ? releases : root
+    const assetsDev = pathname === '/assets-dev' || pathname.startsWith('/assets-dev/')
+    const base = delivery ? releases : assetsDev && existsSync(assetStage) ? realpathSync(assetStage) : root
     const name = delivery
       ? pathname.replace(/^\/downloads\/?/, '') || 'index.html'
-      : pathname.slice(1) || 'index.html'
+      : assetsDev
+        ? pathname.replace(/^\/assets-dev\/?/, '')
+        : pathname.slice(1) || 'index.html'
     const file = realpathSync(resolve(base, name))
     if (!file.startsWith(base + sep)) return finish(404)
+    if (assetsDev) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+    }
     fd = openSync(file, 'r')
     const st = fstatSync(fd)
     if (!st.isFile()) return finish(404)
@@ -67,6 +79,8 @@ const server = createServer((req, res) => {
     res.setHeader('Content-Type', types[ext] || 'application/octet-stream')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless')
     res.setHeader('Cache-Control', delivery || ext === '.zip' ? 'private, no-store' : 'no-cache')
     res.setHeader('Accept-Ranges', 'bytes')
     const tag = '"' + size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"'

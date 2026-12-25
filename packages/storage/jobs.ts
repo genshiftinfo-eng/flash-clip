@@ -74,6 +74,7 @@ export async function exportJobs(
   sample: Project | null,
   signal: AbortSignal,
   progress: Progress,
+  prepareMixdown?: (file: Blob, config: Render, progress: Progress) => Promise<Blob | undefined>,
 ) {
   const db = await data()
   const batch = 'project' in request ? crypto.randomUUID() : request.job.batch
@@ -153,9 +154,10 @@ export async function exportJobs(
           asset: project.asset,
           edit: { ...plan.edit, range: j.range || plan.edit.range },
         }
-        const blob = await render(file, config, j.id, signal, (s, f) =>
-          progress((jobs.length > 1 ? i + 1 + ' / ' + jobs.length + ' · ' : '') + s, f),
-        )
+        const jobProgress: Progress = (s, f) =>
+          progress((jobs.length > 1 ? i + 1 + ' / ' + jobs.length + ' · ' : '') + s, f)
+        const mixdownAudio = prepareMixdown ? await prepareMixdown(file, config, jobProgress) : undefined
+        const blob = await render(file, config, j.id, signal, jobProgress, mixdownAudio)
         await db.put('jobs', { ...j, status: 'Ready', size: blob.size }, j.id)
       } catch (err) {
         failed++

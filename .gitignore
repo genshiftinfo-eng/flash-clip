@@ -9,3 +9,6 @@ test-results/
 apps/studio/next-env.d.ts
 apps/studio/public/runtime/
 apps/studio/public/flash-clip-chrome.zip
+.assets-stage/
+apps/studio/public/assets-dev/
+

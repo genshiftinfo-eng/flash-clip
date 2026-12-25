@@ -8,6 +8,7 @@ export function LayerControls({ c, projects }: { c: Controls; projects: Project[
   const layer = c.e.layer
   const selected = options.find((p) => p.asset.id === layer?.id)
   const r = c.e.range
+
   const patch = (change: Partial<Layer>) => {
     if (!layer || !selected) return
     const d = selected.asset.info.duration
@@ -17,11 +18,10 @@ export function LayerControls({ c, projects }: { c: Controls; projects: Project[
     v.end = clamp(v.end, v.start + 0.001, Math.min(c.asset.info.duration, v.start + d - v.offset))
     c.set({ layer: v })
   }
+
   return (
-    <>
-      <hr />
-      <h3>Video overlay</h3>
-      <p>Place a second video over the main track. Audio comes from the main track.</p>
+    <div className="panel-section">
+      <span className="section-title">Overlay</span>
       <Select
         label="Overlay source"
         options={{
@@ -49,25 +49,25 @@ export function LayerControls({ c, projects }: { c: Controls; projects: Project[
           if (p) c.seek(r.start)
         }}
       />
-      {!options.length && <p>Import another video, then return to this project to select it.</p>}
       {layer && selected && (
         <>
-          <div className="trim-fields">
-            {(['start', 'end'] as const).map((k) => (
-              <div className="field" key={k}>
-                <label>Overlay {k}</label>
+          {(['start', 'end'] as const).map((k) => (
+            <div className="scrub-time-row" key={k}>
+              <span className="scrub-time-label">{k === 'start' ? 'In' : 'Out'}</span>
+              <div className="scrub-time-right">
                 <Clock label={'Overlay ' + k} value={layer[k]} onChange={(v) => patch({ [k]: v })} />
               </div>
-            ))}
+            </div>
+          ))}
+          <div className="scrub-time-row">
+            <span className="scrub-time-label">Offset</span>
+            <div className="scrub-time-right">
+              <Clock label="Overlay offset" value={layer.offset} onChange={(offset) => patch({ offset })} />
+            </div>
           </div>
-          <label>Start within overlay video</label>
-          <Clock label="Overlay offset" value={layer.offset} onChange={(offset) => patch({ offset })} />
           {(['scale', 'x', 'y', 'opacity'] as const).map((k) => (
-            <div className="row setting" key={k}>
-              <span>
-                {{ scale: 'Size', x: 'Horizontal', y: 'Vertical', opacity: 'Opacity' }[k]} ·{' '}
-                {Math.round(layer[k] * 100)}%
-              </span>
+            <div className="setting" key={k}>
+              <span>{{ scale: 'Size', x: 'Horizontal', y: 'Vertical', opacity: 'Opacity' }[k]}</span>
               <Slider
                 label={'Overlay ' + k}
                 min={k === 'scale' ? 0.05 : 0}
@@ -76,11 +76,12 @@ export function LayerControls({ c, projects }: { c: Controls; projects: Project[
                 value={layer[k]}
                 change={(v) => patch({ [k]: v })}
               />
+              <output>{Math.round(layer[k] * 100)}%</output>
             </div>
           ))}
         </>
       )}
-    </>
+    </div>
   )
 }
 

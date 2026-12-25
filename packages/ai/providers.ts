@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { task, type Progress } from '../media-core/client'
 import { clamp, newEdit, type Asset, type Clip, type Word, type Range, type Info } from '../shared/model'
+import { getBrandKitCaptionHints } from '../social-overlays/brandKitStore'
 export const languages: Record<string, string> = {
   auto: 'Detect language',
   en: 'English',
@@ -239,6 +240,8 @@ async function recognize(
   f.append('model', p.model)
   f.append('response_format', 'verbose_json')
   f.append('timestamp_granularities[]', 'word')
+  const brandHint = getBrandKitCaptionHints().prompt
+  if (brandHint) f.append('prompt', brandHint)
   if (lang !== 'auto') f.append('language', lang)
   return mapWords((await call(endpoint(p) + '/audio/transcriptions', signal, bearer, f)).words)
 }

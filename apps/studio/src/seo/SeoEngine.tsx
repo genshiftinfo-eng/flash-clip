@@ -1,6 +1,14 @@
 'use client'
 import { useEffect } from 'react'
-import { ArrowUpRight, BookOpen, Check, ChevronDown, Grid2x2, Play, X } from 'lucide-react'
+import {
+  ArrowUpRight,
+  BookOpen,
+  CaretDown,
+  Check,
+  Play,
+  SquaresFour,
+  X,
+} from '@phosphor-icons/react'
 import {
   SITE_DEFAULT_DESCRIPTION,
   SITE_DEFAULT_TITLE,
@@ -33,15 +41,13 @@ function setCanonical(href: string) {
 
 export function useSeoHead(tool: ToolEntry | undefined) {
   useEffect(() => {
+    if (!tool) return
     const origin = window.location.origin
-    const title = tool ? tool.title : SITE_DEFAULT_TITLE
-    const description = tool ? tool.description : SITE_DEFAULT_DESCRIPTION
-    const canonical = tool ? `${origin}/tools/${tool.slug}` : `${origin}/`
+    const title = tool.title || SITE_DEFAULT_TITLE
+    const description = tool.description || SITE_DEFAULT_DESCRIPTION
+    const canonical = `${origin}/tools/${tool.slug}`
 
     document.title = title
-    const raf = requestAnimationFrame(() => {
-      document.title = title
-    })
     setMeta('name', 'description', description)
     setCanonical(canonical)
     setMeta('property', 'og:type', 'website')
@@ -53,29 +59,14 @@ export function useSeoHead(tool: ToolEntry | undefined) {
     setMeta('name', 'twitter:title', title)
     setMeta('name', 'twitter:description', description)
 
-    let script = document.head.querySelector('script[data-flash-seo="true"]') as HTMLScriptElement | null
+    let script = document.head.querySelector('script[data-qlipix-seo="true"]') as HTMLScriptElement | null
     if (!script) {
       script = document.createElement('script')
       script.type = 'application/ld+json'
-      script.dataset.flashSeo = 'true'
+      script.dataset.qlipixSeo = 'true'
       document.head.appendChild(script)
     }
-
-    const schema = tool
-      ? buildToolJsonLd(tool, origin)
-      : {
-          '@context': 'https://schema.org',
-          '@type': 'SoftwareApplication',
-          name: SITE_NAME,
-          url: canonical,
-          applicationCategory: 'MultimediaApplication',
-          operatingSystem: 'Web Browser',
-          description,
-          offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-        }
-
-    script.textContent = JSON.stringify(schema)
-    return () => cancelAnimationFrame(raf)
+    script.textContent = JSON.stringify(buildToolJsonLd(tool, origin))
   }, [tool])
 }
 
@@ -93,31 +84,30 @@ export function ToolContextBanner({
   onDismiss: () => void
 }) {
   return (
-    <section className="tool-context" aria-label={tool.name}>
-      <div className="row">
-        <span className="tool-context-kicker">{tool.tier}</span>
-        <div className="spacer" />
-        <button type="button" className="mini" onClick={onOpenGuide}>
-          <BookOpen />
-          Guide
-        </button>
-        <a className="mini button-link" href="/tools">
-          <Grid2x2 />
-          All tools
-        </a>
-        <Icon label="Dismiss tool banner" onClick={onDismiss}>
-          <X />
-        </Icon>
+    <section className="ed-card" aria-label={tool.name}>
+      <div className="row-between">
+        <span className="section-label">{tool.shortName}</span>
+        <div className="row">
+          <button type="button" className="ed-btn sm" onClick={onOpenGuide}>
+            <BookOpen size={14} weight="regular" />
+            Guide
+          </button>
+          <a className="ed-btn sm" href="/tools">
+            <SquaresFour size={14} weight="regular" />
+            Tools
+          </a>
+          <Icon label="Dismiss tool banner" onClick={onDismiss}>
+            <X size={15} weight="regular" />
+          </Icon>
+        </div>
       </div>
-      <strong>{tool.shortName}</strong>
-      <p>{tool.dropzonePrompt}</p>
-      <div className="tool-context-actions">
-        <button type="button" className="secondary" onClick={onPick}>
+      <div className="row">
+        <button type="button" className="ed-btn sm" onClick={onPick}>
           Import video
         </button>
-        <button type="button" className="primary" onClick={onSample}>
-          <Play fill="currentColor" />
-          Try sample clip
+        <button type="button" className="ed-btn sm primary" onClick={onSample}>
+          <Play size={14} weight="fill" />
+          Try sample
         </button>
       </div>
     </section>
@@ -140,68 +130,47 @@ export function ToolGuideDrawer({
     .filter((entry): entry is ToolEntry => Boolean(entry))
 
   return (
-    <section className="seo-drawer" aria-label="Tool guide and documentation">
+    <section className="ed-card" aria-label="Tool guide and documentation">
       <button
         type="button"
-        className="seo-drawer-toggle row"
+        className="row-between"
         aria-expanded={open}
         aria-controls="tool-guide-content"
         onClick={onToggle}
       >
-        <BookOpen />
-        <span>About &amp; Guide · {tool.shortName}</span>
-        <ChevronDown className={open ? 'rotated' : ''} />
+        <span className="row">
+          <BookOpen size={15} weight="regular" />
+          <span>{tool.shortName}</span>
+        </span>
+        <CaretDown size={14} weight="regular" />
       </button>
-      <div id="tool-guide-content" className={'seo-drawer-body' + (open ? ' open' : '')} hidden={!open}>
-        <p className="seo-lead">{tool.description}</p>
-        <h4>How it works</h4>
-        <ol className="seo-steps">
-          {tool.howToSteps.map((step) => (
-            <li key={step.name}>
-              <strong>{step.name}</strong>
-              <span>{step.text}</span>
-            </li>
-          ))}
-        </ol>
-        <h4>Key capabilities</h4>
-        <ul className="seo-benefits">
+      {open && (
+        <div id="tool-guide-content" className="stack">
+          <p className="muted">{tool.description}</p>
           {tool.benefits.map((benefit) => (
-            <li key={benefit}>
-              <Check />
-              <span>{benefit}</span>
-            </li>
+            <div className="row" key={benefit}>
+              <Check size={14} weight="regular" />
+              <span style={{ fontSize: 12.5 }}>{benefit}</span>
+            </div>
           ))}
-        </ul>
-        <h4>FAQ</h4>
-        <div className="seo-faqs">
-          {tool.faqs.map((item) => (
-            <details key={item.q}>
-              <summary>{item.q}</summary>
-              <p>{item.a}</p>
-            </details>
-          ))}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {related.map((rel) => (
+              <a
+                key={rel.slug}
+                href={`/tools/${rel.slug}`}
+                className="ed-btn sm"
+                onClick={(ev) => {
+                  ev.preventDefault()
+                  onNavigateTool(rel.slug)
+                }}
+              >
+                <span>{rel.shortName}</span>
+                <ArrowUpRight size={13} weight="regular" />
+              </a>
+            ))}
+          </div>
         </div>
-        <h4>Related tools</h4>
-        <div className="seo-related">
-          {related.map((rel) => (
-            <a
-              key={rel.slug}
-              href={`/tools/${rel.slug}`}
-              onClick={(ev) => {
-                ev.preventDefault()
-                onNavigateTool(rel.slug)
-              }}
-            >
-              <span>{rel.shortName}</span>
-              <ArrowUpRight />
-            </a>
-          ))}
-          <a href="/tools">
-            <span>Browse all tools</span>
-            <ArrowUpRight />
-          </a>
-        </div>
-      </div>
+      )}
     </section>
   )
 }

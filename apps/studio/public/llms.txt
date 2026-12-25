@@ -1,4 +1,4 @@
-# Flash Clip Studio
+# Qlipix Studio
 
 > 100% local GPU browser video editor for trimming, reframing, kinetic captions, speed ramping, beat sync, 3D LUT color grading, and free 4K 60fps export with zero uploads and zero watermarks.
 

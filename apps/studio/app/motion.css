@@ -1,0 +1,70 @@
+:root {
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.22, 1.36, 0.36, 1);
+  --dur-micro: 160ms;
+  --dur-panel: 220ms;
+  --dur-reveal: 420ms;
+}
+
+.ql-reveal {
+  opacity: 0;
+  transform: translateY(10px);
+  transition:
+    opacity var(--dur-reveal) var(--ease-apple),
+    transform var(--dur-reveal) var(--ease-apple);
+  will-change: opacity, transform;
+}
+
+.ql-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ql-interactive {
+  transition:
+    background-color var(--dur-micro) var(--ease-apple),
+    color var(--dur-micro) var(--ease-apple),
+    opacity var(--dur-micro) var(--ease-apple),
+    transform var(--dur-micro) var(--ease-apple);
+}
+
+.ql-interactive:active {
+  transform: scale(0.985);
+}
+
+.ql-panel-motion {
+  transition:
+    opacity var(--dur-panel) var(--ease-apple),
+    transform var(--dur-panel) var(--ease-apple);
+}
+
+@keyframes ql-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ql-spin {
+  animation: ql-spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ql-reveal,
+  .ql-reveal.is-visible {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .ql-interactive,
+  .ql-panel-motion {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

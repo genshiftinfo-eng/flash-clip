@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-24T17:50:21.472Z",
+  "format": "smcube-float16",
+  "totalCount": 13,
+  "items": [
+    {
+      "id": "kodak-2383",
+      "name": "Kodak 2383 Print Film",
+      "category": "Cinema Print",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/kodak-2383.smcube",
+      "thumbPath": "luts/thumbs/kodak-2383.webp",
+      "tags": [
+        "kodak",
+        "2383",
+        "cinema",
+        "print",
+        "teal",
+        "warm"
+      ]
+    },
+    {
+      "id": "kodak-2393",
+      "name": "Kodak 2393 Cinema Print",
+      "category": "Cinema Print",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/kodak-2393.smcube",
+      "thumbPath": "luts/thumbs/kodak-2393.webp",
+      "tags": [
+        "kodak",
+        "2393",
+        "cinema",
+        "contrast",
+        "film"
+      ]
+    },
+    {
+      "id": "fuji-3510",
+      "name": "Fuji 3510 Print Stock",
+      "category": "Cinema Print",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/fuji-3510.smcube",
+      "thumbPath": "luts/thumbs/fuji-3510.webp",
+      "tags": [
+        "fuji",
+        "3510",
+        "emerald",
+        "cinema",
+        "film"
+      ]
+    },
+    {
+      "id": "fuji-3513",
+      "name": "Fuji 3513 Warm Print",
+      "category": "Cinema Print",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/fuji-3513.smcube",
+      "thumbPath": "luts/thumbs/fuji-3513.webp",
+      "tags": [
+        "fuji",
+        "3513",
+        "warm",
+        "cinema",
+        "documentary"
+      ]
+    },
+    {
+      "id": "kodak-portra-400",
+      "name": "Kodak Portra 400",
+      "category": "Portrait",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/kodak-portra-400.smcube",
+      "thumbPath": "luts/thumbs/kodak-portra-400.webp",
+      "tags": [
+        "kodak",
+        "portra",
+        "skin",
+        "warm",
+        "pastel",
+        "documentary"
+      ]
+    },
+    {
+      "id": "kodak-trix-gmic",
+      "name": "Kodak Tri-X Documentary B&W",
+      "category": "Monochrome",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/kodak-trix-gmic.smcube",
+      "thumbPath": "luts/thumbs/kodak-trix-gmic.webp",
+      "tags": [
+        "kodak",
+        "trix",
+        "bw",
+        "monochrome",
+        "noir"
+      ]
+    },
+    {
+      "id": "ilford-hp5",
+      "name": "Ilford HP5 Plus 400",
+      "category": "Monochrome",
+      "source": "gmic-film-luts",
+      "sourceUrl": "https://github.com/YahiaAngelo/Film-Luts",
+      "license": "MIT",
+      "size": 17,
+      "bytes": 29494,
+      "path": "luts/ilford-hp5.smcube",
+      "thumbPath": "luts/thumbs/ilford-hp5.webp",
+      "tags": [
+        "ilford",
+        "hp5",
+        "bw",
+        "monochrome",
+        "documentary"
+      ]
+    },
+    {
+      "id": "mmode-trix-400",
+      "name": "M-MODE Tri-X 400 (33pt)",
+      "category": "Monochrome",
+      "source": "m-mode-luts",
+      "sourceUrl": "https://github.com/monoproxy/m-mode-luts",
+      "license": "MIT",
+      "size": 33,
+      "bytes": 215638,
+      "path": "luts/mmode-trix-400.smcube",
+      "thumbPath": "luts/thumbs/mmode-trix-400.webp",
+      "tags": [
+        "mmode",
+        "trix",
+        "400",
+        "33pt",
+        "monochrome",
+        "street"
+      ]
+    },
+    {
+      "id": "slay-neon-rally",
+      "name": "Slay Neon Night Rally",
+      "category": "Night & Neon",
+      "source": "slay-luts",
+      "sourceUrl": "https://github.com/slaycamera/luts",
+      "license": "CC-BY-4.0",
+      "attribution": "Slay Cinematic LUTs by slaycamera.com (CC BY 4.0)",
+      "size": 33,
+      "bytes": 215638,
+      "path": "luts/slay-neon-rally.smcube",
+      "thumbPath": "luts/thumbs/slay-neon-rally.webp",
+      "tags": [
+        "slay",
+        "neon",
+        "night",
+        "rally",
+        "cyberpunk",
+        "cyan",
+        "magenta"
+      ]
+    },
+    {
+      "id": "slay-portrait-film",
+      "name": "Slay Portrait Film",
+      "category": "Portrait",
+      "source": "slay-luts",
+      "sourceUrl": "https://github.com/slaycamera/luts",
+      "license": "CC-BY-4.0",
+      "attribution": "Slay Cinematic LUTs by slaycamera.com (CC BY 4.0)",
+      "size": 33,
+      "bytes": 215638,
+      "path": "luts/slay-portrait-film.smcube",
+      "thumbPath": "luts/thumbs/slay-portrait-film.webp",
+      "tags": [
+        "slay",
+        "portrait",
+        "skin",
+        "warm",
+        "cinema"
+      ]
+    },
+    {
+      "id": "slay-golden-hour",
+      "name": "Slay Golden Hour",
+      "category": "Warm Cinema",
+      "source": "slay-luts",
+      "sourceUrl": "https://github.com/slaycamera/luts",
+      "license": "CC-BY-4.0",
+      "attribution": "Slay Cinematic LUTs by slaycamera.com (CC BY 4.0)",
+      "size": 33,
+      "bytes": 215638,
+      "path": "luts/slay-golden-hour.smcube",
+      "thumbPath": "luts/thumbs/slay-golden-hour.webp",
+      "tags": [
+        "slay",
+        "golden",
+        "sunset",
+        "warm",
+        "amber"
+      ]
+    },
+    {
+      "id": "slay-emerald-shadow",
+      "name": "Slay Emerald Shadow",
+      "category": "Cinema Print",
+      "source": "slay-luts",
+      "sourceUrl": "https://github.com/slaycamera/luts",
+      "license": "CC-BY-4.0",
+      "attribution": "Slay Cinematic LUTs by slaycamera.com (CC BY 4.0)",
+      "size": 33,
+      "bytes": 215638,
+      "path": "luts/slay-emerald-shadow.smcube",
+      "thumbPath": "luts/thumbs/slay-emerald-shadow.webp",
+      "tags": [
+        "slay",
+        "emerald",
+        "moody",
+        "green",
+        "cinema"
+      ]
+    },
+    {
+      "id": "slay-bleach-cinema",
+      "name": "Slay Bleach Cinema",
+      "category": "Cinema Print",
+      "source": "slay-luts",
+      "sourceUrl": "https://github.com/slaycamera/luts",
+      "license": "CC-BY-4.0",
+      "attribution": "Slay Cinematic LUTs by slaycamera.com (CC BY 4.0)",
+      "size": 33,
+      "bytes": 215638,
+      "path": "luts/slay-bleach-cinema.smcube",
+      "thumbPath": "luts/thumbs/slay-bleach-cinema.webp",
+      "tags": [
+        "slay",
+        "bleach",
+        "desaturated",
+        "contrast",
+        "thriller"
+      ]
+    }
+  ]
+}

@@ -74,8 +74,8 @@ test('parseCubeLut rejects 1D LUTs, missing sizes, and truncated tables', () => 
   assert.throws(() => parseCubeLut('LUT_3D_SIZE 2\n0 0 0\n1 1 1'), /Expected 8 RGB entries/i)
 })
 
-test('generatePresetLut3D builds all 6 cinema film stocks with expected tonal signatures', () => {
-  assert.equal(COLOR_PRESETS.length, 6)
+test('generatePresetLut3D builds all 24+ cinema looks with expected tonal signatures', () => {
+  assert.ok(COLOR_PRESETS.length >= 24)
   for (const preset of COLOR_PRESETS) {
     assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(preset.name + preset.tag), `Preset must contain zero emojis: ${preset.name}`)
     const lut = generatePresetLut3D(preset.id, 9)
