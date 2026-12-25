@@ -527,6 +527,7 @@ export function renderMotionCaption(
 
   const w = ctx.canvas.width
   const h = ctx.canvas.height
+  if (!w || !h) return
   const rtl = phrase.words.some((item) => /[\u0600-\u08ff]/.test(item.text))
   const fontOverride = e.captionFont || e.customFont?.name || undefined
 
@@ -539,7 +540,7 @@ export function renderMotionCaption(
           ? 0.88
           : 1.0
 
-  const basePx = Math.min(h * 0.072, w * 0.088) * e.size * layoutBoost
+  const basePx = Math.max(10, Math.min(h * 0.072, w * 0.088) * e.size * layoutBoost)
   const elapsed = Math.max(0, t - activeEnriched.start)
   const progress = clamp(elapsed / Math.max(0.001, activeEnriched.duration), 0, 1)
 
@@ -685,16 +686,13 @@ export function renderMotionCaption(
     }
     ctx.scale(wordScale, wordScale)
 
-    // Opacity & Frosted Blur Focus shader
+    // Opacity & Soft Focus shader (GPU-safe without stalling per-word canvas filter blur)
     let alpha = spec.word.opacity
     if (preset.layoutEngine === 'vocal-behind-subject') {
-      alpha *= isActive ? 0.94 : 0.72
+      alpha *= isActive ? 0.96 : 0.78
     } else if (shader === 'frosted-blur-focus') {
       if (!isActive) {
-        alpha *= spec.isPast ? 0.58 : 0.42
-        if ('filter' in ctx) {
-          ;(ctx as CanvasRenderingContext2D).filter = `blur(${Math.max(1.2, basePx * 0.045).toFixed(1)}px)`
-        }
+        alpha *= spec.isPast ? 0.52 : 0.34
       }
     } else if (spec.isFuture && shader !== 'karaoke-gradient-wipe') {
       alpha *= 0.76
@@ -741,10 +739,6 @@ export function renderMotionCaption(
       ctx.restore()
     } else {
       paintStyledWord(ctx, spec, preset, fillColor, fitScale, 'center', undefined, hasOpaqueBg)
-    }
-
-    if ('filter' in ctx) {
-      ;(ctx as CanvasRenderingContext2D).filter = 'none'
     }
 
     // Hand-drawn SVG-style Bezier brush underline on active word or hero word

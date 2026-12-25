@@ -4,7 +4,7 @@ import { ArrowClockwise } from '@phosphor-icons/react'
 import { clamp, type Edit } from '../../../packages/shared/model'
 import {
   computeIgStoryGooeyModel,
-  enrichTranscript,
+  getCachedEnrichedTranscript,
   getMotionPresetById,
   type IgStoryGooeyModel,
 } from '../../../packages/caption-engine'
@@ -33,6 +33,17 @@ type Props = {
 
 type DragMode = 'move' | 'scale-nw' | 'scale-ne' | 'scale-sw' | 'scale-se' | 'rotate'
 
+let sharedMeasureCtx: CanvasRenderingContext2D | null = null
+function getSharedMeasureCtx(): CanvasRenderingContext2D | null {
+  if (sharedMeasureCtx) return sharedMeasureCtx
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 2
+  c.height = 2
+  sharedMeasureCtx = c.getContext('2d')
+  return sharedMeasureCtx
+}
+
 function getActiveIgGooeyModel(
   e: Edit,
   t: number,
@@ -41,6 +52,7 @@ function getActiveIgGooeyModel(
   previewPresetId?: string,
   previewPresetOverrides?: Edit['motionPresetOverrides'],
 ): IgStoryGooeyModel | null {
+  if (w <= 0 || h <= 0) return null
   const effectiveEdit: Edit = previewPresetId
     ? {
         ...e,
@@ -73,19 +85,13 @@ function getActiveIgGooeyModel(
   }
   if (!effectiveEdit.words.length) return null
 
-  const enriched = enrichTranscript(effectiveEdit.words, {
-    maxWordsPerPhrase: 5,
-  })
+  const enriched = getCachedEnrichedTranscript(effectiveEdit.words, 5, effectiveEdit.range)
   const phrase = enriched.phrases.find((p) => t >= p.start && t <= p.end + 0.08)
   if (!phrase || !phrase.words.length) return null
 
-  if (typeof document === 'undefined') return null
-  const scratch = document.createElement('canvas')
-  scratch.width = w
-  scratch.height = h
-  const ctx = scratch.getContext('2d')
+  const ctx = getSharedMeasureCtx()
   if (!ctx) return null
-  return computeIgStoryGooeyModel(ctx, effectiveEdit, t, preset, phrase)
+  return computeIgStoryGooeyModel(ctx, effectiveEdit, t, preset, phrase, { w, h })
 }
 
 export function SocialStageOverlay({

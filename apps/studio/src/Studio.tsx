@@ -26,8 +26,9 @@ import {
 } from '@phosphor-icons/react'
 import { download } from '../../../packages/storage'
 import { task } from '../../../packages/media-core/client'
-import { splitWords } from '../../../packages/caption-engine'
-import { basename, clamp, type Format, type Range } from '../../../packages/shared/model'
+import { getSharedSubjectSegmenter, splitWords } from '../../../packages/caption-engine'
+import { detectSmartFrameFocus, focusToPanCoords } from '../../../packages/media-core/smartReframe'
+import { basename, clamp, dimensions, type Format, type Range } from '../../../packages/shared/model'
 import { Icon, Modal, type Controls, type Popup, type RailTool, type StagePreviewOverride, type Tool } from './common'
 import { useMedia } from './useMedia'
 import { QlipixLogo } from './components/QlipixLogo'
@@ -1553,9 +1554,39 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             speed={+speed}
             stageZoom={stageZoom}
             onToggleZoom={() => setStageZoom((z) => (z === 'fit' ? '100' : 'fit'))}
-            onQuickAspect={(ratio) =>
-              m.patch({ frame: { ...e.frame, ratio: ratio === 'Source' ? 'Original' : ratio } })
-            }
+            onQuickAspect={(ratio) => {
+              if (ratio === 'Source') {
+                m.patch({ frame: { ratio: 'Source', mode: 'Auto', x: 0.5, y: 0.5, zoom: 1 } })
+                return
+              }
+              const nextFrame = { ...e.frame, ratio }
+              const { w: outW, h: outH } = dimensions(asset.info, nextFrame)
+              const v = video.current
+              if (v && v.readyState >= 2 && (e.frame.mode === 'Auto' || e.frame.mode === 'Fill')) {
+                const focus = detectSmartFrameFocus(v, {
+                  segmenter: getSharedSubjectSegmenter(),
+                  namespace: `${asset.id}:smart`,
+                  timeSec: v.currentTime || t,
+                })
+                const pan = focusToPanCoords(
+                  focus.focusX,
+                  focus.focusY,
+                  asset.info.width,
+                  asset.info.height,
+                  outW,
+                  outH,
+                  e.frame.zoom,
+                )
+                m.patch({ frame: { ...nextFrame, mode: 'Fill', x: pan.x, y: pan.y } })
+                toast(
+                  focus.method === 'person'
+                    ? `Smart-framed ${ratio} on person — drag video to adjust`
+                    : `Smart-framed ${ratio} — drag video to adjust`,
+                )
+              } else {
+                m.patch({ frame: nextFrame })
+              }
+            }}
             onFullscreen={toggleFullscreen}
             alphaPreview={alphaPreview}
             splitCompare={splitCompare}

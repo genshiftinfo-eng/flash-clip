@@ -11427,3 +11427,103 @@ input[type='range'],
   }
 }
 
+/* ── Interactive Video Reframing & Rule-of-Thirds Guides ─────────────────── */
+.screen.pannable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.screen.panning {
+  cursor: grabbing;
+}
+
+.stage-hud-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-solid);
+  font-weight: 600;
+}
+
+.stage-hud-action:hover {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.frame-guide-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+  border: 1.5px solid rgba(123, 73, 217, 0.72);
+}
+
+.frame-thirds-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.frame-thirds-v.left {
+  left: 33.333%;
+}
+
+.frame-thirds-v.right {
+  left: 66.666%;
+}
+
+.frame-thirds-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.frame-thirds-h.top {
+  top: 33.333%;
+}
+
+.frame-thirds-h.bottom {
+  top: 66.666%;
+}
+
+.frame-snap-line {
+  position: absolute;
+  background: var(--accent-solid);
+}
+
+.frame-snap-line.v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1.5px;
+  transform: translateX(-50%);
+}
+
+.frame-snap-line.h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  transform: translateY(-50%);
+}
+
+.frame-pan-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(36, 26, 56, 0.86);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+

@@ -30,6 +30,7 @@ import {
   basename,
   bytes,
   clamp,
+  dimensions,
   initialFrame,
   time,
   type BlendMode,
@@ -40,6 +41,8 @@ import {
   type TrackMatteMode,
   type VisualEffects,
 } from '../../../packages/shared/model'
+import { getSharedSubjectSegmenter } from '../../../packages/caption-engine'
+import { detectSmartFrameFocus, focusToPanCoords } from '../../../packages/media-core/smartReframe'
 import { BLEND_MODES, DEFAULT_VISUAL_EFFECTS } from '../../../packages/media-core/visualEffects'
 import { Clock, Icon, Select, Slider, type Controls } from './common'
 
@@ -661,15 +664,43 @@ export function Frame({
       <InspectorAccordion title="Aspect Ratio & Framing" badge={f.ratio} defaultOpen>
         <div className="ratio-grid">
           {['Source', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9'].map((r) => {
-            const [w, h] = r.split(':').map(Number),
-              ratio = w / h || c.asset.info.width / c.asset.info.height
+            const [rw, rh] = r.split(':').map(Number),
+              ratio = rw / rh || c.asset.info.width / c.asset.info.height
             return (
               <button
                 type="button"
                 key={r}
                 aria-pressed={f.ratio === r}
                 className={f.ratio === r ? 'on' : ''}
-                onClick={() => patch({ ratio: r })}
+                onClick={() => {
+                  if (r === 'Source') {
+                    patch({ ratio: 'Source', mode: 'Auto', x: 0.5, y: 0.5, zoom: 1 })
+                    return
+                  }
+                  const targetFrame = { ...f, ratio: r }
+                  const { w: outW, h: outH } = dimensions(c.asset.info, targetFrame)
+                  const stageVideo = document.querySelector('.viewer video') as HTMLVideoElement | null
+                  if (stageVideo && stageVideo.readyState >= 2 && (f.mode === 'Auto' || f.mode === 'Fill')) {
+                    const focus = detectSmartFrameFocus(stageVideo, {
+                      segmenter: getSharedSubjectSegmenter(),
+                      namespace: `${c.asset.id}:smart`,
+                      timeSec: stageVideo.currentTime || t,
+                    })
+                    const pan = focusToPanCoords(
+                      focus.focusX,
+                      focus.focusY,
+                      c.asset.info.width,
+                      c.asset.info.height,
+                      outW,
+                      outH,
+                      f.zoom,
+                    )
+                    patch({ ratio: r, mode: 'Fill', x: pan.x, y: pan.y })
+                    toast(focus.method === 'person' ? 'Auto-framed on person' : 'Smart-framed on subject')
+                  } else {
+                    patch({ ratio: r })
+                  }
+                }}
               >
                 <i style={{ width: Math.min(20, 16 * ratio), height: Math.min(16, 20 / ratio) }} />
                 {r}
@@ -679,23 +710,72 @@ export function Frame({
         </div>
 
         <div>
-          <label>Framing</label>
-          <Select
-            label="Framing"
-            value={f.mode}
-            options={['Auto', 'Fill', 'Fit']}
-            change={(v) => patch({ mode: v as typeof f.mode })}
-          />
+          <label>Framing Mode</label>
+          <div className="tabs">
+            {(['Auto', 'Fill', 'Fit', 'Blur'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={f.mode === m}
+                className={f.mode === m ? 'on' : ''}
+                onClick={() => patch({ mode: m })}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {f.mode !== 'Auto' &&
-          (['x', 'y'] as const).map((k) => (
-            <div className="setting" key={k}>
-              <span>{k === 'x' ? 'Horizontal' : 'Vertical'}</span>
-              <Slider label={k} min={0} max={1} step={0.01} value={f[k]} change={(n) => patch({ [k]: n })} />
-              <output>{Math.round(f[k] * 100)}%</output>
-            </div>
-          ))}
+        <div className="trim-fields">
+          <button
+            type="button"
+            className="wide secondary"
+            onClick={() => {
+              const stageVideo = document.querySelector('.viewer video') as HTMLVideoElement | null
+              const { w: outW, h: outH } = dimensions(c.asset.info, f)
+              const focus = detectSmartFrameFocus(stageVideo, {
+                segmenter: getSharedSubjectSegmenter(),
+                namespace: `${c.asset.id}:smart`,
+                timeSec: stageVideo?.currentTime ?? t,
+              })
+              const pan = focusToPanCoords(
+                focus.focusX,
+                focus.focusY,
+                c.asset.info.width,
+                c.asset.info.height,
+                outW,
+                outH,
+                f.zoom,
+              )
+              patch({ mode: 'Fill', x: pan.x, y: pan.y })
+              toast(focus.method === 'person' ? 'Centered on person' : 'Smart-centered on subject')
+            }}
+          >
+            Smart Center
+          </button>
+          <button
+            type="button"
+            className="wide secondary"
+            onClick={() => patch({ x: 0.5, y: 0.5, zoom: 1 })}
+          >
+            Reset Pan
+          </button>
+        </div>
+
+        {(['x', 'y'] as const).map((k) => (
+          <div className="setting" key={k}>
+            <span>{k === 'x' ? 'Horizontal' : 'Vertical'}</span>
+            <Slider
+              label={k === 'x' ? 'Horizontal framing' : 'Vertical framing'}
+              min={0}
+              max={1}
+              step={0.01}
+              value={f[k]}
+              change={(n) => patch({ mode: f.mode === 'Auto' ? 'Fill' : f.mode, [k]: n })}
+            />
+            <output>{Math.round(f[k] * 100)}%</output>
+          </div>
+        ))}
 
         <div className="setting">
           <span>

@@ -137,11 +137,13 @@ export {
   MEDIAPIPE_WASM_ROOT,
   SubjectSegmenterEngine,
   getSharedSubjectSegmenter,
+  refineSubjectConfidenceMask,
   isDepthModeActive,
   evaluateDepthCaptionState,
   renderDepthTypographyLayer,
   renderOccludedCaptionFrame,
   renderOccludedCaptionFrameAsync,
+  type SubjectFocusResult,
   type DepthCaptionEvaluation,
   type OccludedFrameParams,
 } from './subjectOcclusion'
@@ -291,23 +293,27 @@ function paint(
   const p = presets[id] ?? presets[0],
     w = ctx.canvas.width,
     h = ctx.canvas.height
+  if (!w || !h || !texts.length) return
+  const safeT = Number.isFinite(t) ? Math.max(0, t) : 0
+  const safeSize = Number.isFinite(size) ? clamp(size, 0.4, 3) : 1
+  const safeY = Number.isFinite(y) ? clamp(y, 5, 95) : 79
   const bg = resolveCaptionBg(captionBg)
   const rtl = texts.some((x) => /[\u0600-\u08ff]/.test(x))
   const name = rtl ? 'Nastaliq' : fontOverride ? `"${fontOverride}"` : p.font
-  const px = Math.min(h * 0.072, w * 0.093) * p.scale * size
+  const px = Math.max(8, Math.min(h * 0.072, w * 0.093) * p.scale * safeSize)
   ctx.save()
   ctx.font = p.weight + ' ' + px + 'px ' + name + ', Inter, Nastaliq, Bengali, Devanagari, sans-serif'
   ctx.direction = rtl ? 'rtl' : 'ltr'
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'center'
   const txt = texts.map((x) => (p.upper ? x.toUpperCase() : x))
-  const widths = txt.map((x) => ctx.measureText(x).width)
+  const widths = txt.map((x) => Math.max(1, ctx.measureText(x).width))
   const gap = px * 0.27
   const width = widths.reduce((s, v) => s + v, 0) + gap * (texts.length - 1)
   let scale = Math.min(1, (w * 0.85) / Math.max(1, width))
-  if (p.anim === 1 || p.anim === 4) scale *= 1 - 0.16 * Math.exp(-t * 18) * Math.cos(t * 26)
+  if (p.anim === 1 || p.anim === 4) scale *= 1 - 0.16 * Math.exp(-safeT * 18) * Math.cos(safeT * 26)
   const row = px * (rtl ? 2.3 : 1.36)
-  ctx.translate(w / 2, clamp((y * h) / 100, row * scale * 0.58, h - row * scale * 0.58))
+  ctx.translate(w / 2, clamp((safeY * h) / 100, row * scale * 0.58, h - row * scale * 0.58))
   ctx.scale(scale, scale)
   ctx.lineJoin = 'round'
   if (bg.enabled && (bg.mode === 'phrase' || bg.mode === 'line')) {
@@ -341,10 +347,12 @@ function paint(
   ctx.restore()
 }
 export function overlay(ctx: Context, e: Edit, t: number) {
+  if (!ctx?.canvas || ctx.canvas.width <= 0 || ctx.canvas.height <= 0) return
+  if (!Number.isFinite(t)) return
   const fontOverride = e.captionFont || e.customFont?.name || undefined
-  if (e.title.trim() && t >= e.range.start && t < e.range.start + e.titleUntil)
+  if (e.title?.trim() && t >= e.range.start && t < e.range.start + e.titleUntil)
     paint(ctx, [e.title], 0, 1, 10, 1.18, 19, fontOverride, e.captionBg)
-  if (!e.captions) return
+  if (!e.captions || !Array.isArray(e.words) || !e.words.length) return
   const i = active(e.words, t)
   if (i < 0) return
   const depthEval = evaluateDepthCaptionState(e, t)
@@ -361,11 +369,14 @@ export function overlay(ctx: Context, e: Edit, t: number) {
     renderMotionCaption(ctx, e, t, motionPreset, i)
     return
   }
-  const count = presets[e.style]?.anim === 4 ? 1 : (e.phraseLength ?? 4)
+  const safeStyle = clamp(Math.floor(e.style || 0), 0, presets.length - 1)
+  const count = presets[safeStyle]?.anim === 4 ? 1 : clamp(e.phraseLength ?? 4, 1, 8)
   const { first, end } = phrase(e.words, i, count, e.range)
   const texts = e.words.slice(first, end).map((w) => w.text)
+  if (!texts.length) return
   const word = e.words[i]
-  const elapsed = t - word.start
+  if (!word) return
+  const elapsed = Math.max(0, t - word.start)
   const progress = clamp(elapsed / Math.max(0.001, word.end - word.start), 0, 1)
   if (e.kinetic && e.kinetic.preset !== 'none') {
     renderKineticPhrase(
@@ -382,20 +393,20 @@ export function overlay(ctx: Context, e: Edit, t: number) {
     )
     return
   }
-  if (e.style >= classic.length)
+  if (safeStyle >= classic.length)
     motion(
       ctx,
       texts,
       i - first,
       elapsed,
       progress,
-      e.style - classic.length,
+      safeStyle - classic.length,
       e.size,
       e.position,
       fontOverride,
       e.captionBg,
     )
-  else paint(ctx, texts, i - first, elapsed, e.style, e.size, e.position, fontOverride, e.captionBg)
+  else paint(ctx, texts, i - first, elapsed, safeStyle, e.size, e.position, fontOverride, e.captionBg)
 }
 
 // Start a fresh line at the trim point, after a sentence, or after a long pause.

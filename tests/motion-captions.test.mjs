@@ -14,8 +14,9 @@ await build({
       "export * from './packages/caption-engine/vocalEcho'",
       "export * from './packages/caption-engine/subjectOcclusion'",
       "export * from './packages/caption-engine/viralLayouts'",
+      "export * from './packages/media-core/smartReframe'",
       "export { overlay, resolveCaptionBg, createKineticPreset } from './packages/caption-engine/index'",
-      "export { readEdit, newEdit, DEFAULT_CAPTION_BG } from './packages/shared/model'",
+      "export { readEdit, newEdit, DEFAULT_CAPTION_BG, place, dimensions, computeCoverBox } from './packages/shared/model'",
     ].join('\n'),
     resolveDir: process.cwd(),
   },
@@ -41,18 +42,24 @@ const {
   VOCAL_ECHO_SEQUENCE,
   getVocalEchoFrameState,
   SubjectSegmenterEngine,
+  refineSubjectConfidenceMask,
   evaluateDepthCaptionState,
   isDepthModeActive,
   routeSpatial4CornerZones,
   computeSwissBentoRows,
   computeIgStoryGooeyModel,
   traceMergedGooeyPolygon,
+  computeSaliencyFocusFromRgba,
+  focusToPanCoords,
   overlay,
   resolveCaptionBg,
   createKineticPreset,
   readEdit,
   newEdit,
   DEFAULT_CAPTION_BG,
+  place,
+  dimensions,
+  computeCoverBox,
 } = await import('../test-results/motion-captions.mjs')
 
 test('enrichTranscript chunks phrases on pauses > 0.24s, punctuation, and prevents orphan prepositions', () => {
@@ -621,3 +628,94 @@ test('Enabling user captionBg renders customized background and persists cleanly
   )
   assert.ok(ctx3.ops.includes('arcTo'), 'Enabled solid line captionBg on ig-story-gooey must trace merged polygon')
 })
+
+test('Studio matte refinement despeckles noise, fills holes, stabilizes temporally, and extracts subject focus', () => {
+  const mw = 32
+  const mh = 32
+  const raw = new Float32Array(mw * mh).fill(0.05)
+
+  // Place a solid person silhouette centered around x=22 (right side of frame), y=8..28
+  for (let y = 8; y <= 28; y++) {
+    for (let x = 18; x <= 26; x++) {
+      raw[y * mw + x] = 0.94
+    }
+  }
+  // Inject an isolated background speckle at (2, 2) and an interior pinhole at (22, 16)
+  raw[2 * mw + 2] = 0.88
+  raw[16 * mw + 22] = 0.12
+
+  const pass1 = refineSubjectConfidenceMask(raw, mw, mh)
+  // Isolated speckle must be suppressed
+  assert.equal(pass1.alphaBytes[2 * mw + 2], 0, 'isolated background speckle should be removed')
+  // Interior pinhole must be filled
+  assert.ok(pass1.alphaBytes[16 * mw + 22] > 200, 'interior clothing pinhole should be filled')
+  // Focus centroid must track the right-side person cleanly
+  assert.ok(pass1.focus, 'subject focus must be detected')
+  assert.ok(pass1.focus.x > 0.62 && pass1.focus.x < 0.78, `expected right-side focus x, got ${pass1.focus.x}`)
+
+  // Temporal stabilization dampens slight frame-to-frame edge jitter
+  const jittered = new Float32Array(raw)
+  jittered[10 * mw + 18] = 0.55
+  const pass2 = refineSubjectConfidenceMask(jittered, mw, mh, pass1.stabilized)
+  assert.ok(
+    pass2.stabilized[10 * mw + 18] > 0.6,
+    'temporal EMA should stabilize small edge confidence dips against previous frame',
+  )
+
+  // Behind-subject mode should NOT strobe Vocal Echo on normal words unless explicitly enabled
+  const baseEdit = {
+    ...newEdit(10),
+    captions: true,
+    motionPresetOverrides: { occlusionMode: 'behind-subject' },
+    words: [{ text: 'Studio', start: 0.2, end: 1.2 }],
+  }
+  const cleanEval = evaluateDepthCaptionState(baseEdit, 0.6)
+  assert.equal(cleanEval.renderBehindSubject, true)
+  assert.equal(cleanEval.isVocalEchoActive, false, 'behind-subject should not strobe fonts unless vocalEcho is explicitly enabled')
+})
+
+test('Smart 2D saliency reframing detects off-center subject and Blur framing mode preserves full video', () => {
+  // Build a synthetic 64x36 frame with a warm skin-tone textured face on the far right (x=48..58, y=8..20)
+  const w = 64
+  const h = 36
+  const rgba = new Uint8ClampedArray(w * h * 4)
+  for (let i = 0; i < w * h; i++) {
+    rgba[i * 4] = 28
+    rgba[i * 4 + 1] = 32
+    rgba[i * 4 + 2] = 44
+    rgba[i * 4 + 3] = 255
+  }
+  for (let y = 8; y <= 20; y++) {
+    for (let x = 46; x <= 58; x++) {
+      const off = (y * w + x) * 4
+      const checker = (x + y) % 2 === 0 ? 18 : -12
+      rgba[off] = 210 + checker
+      rgba[off + 1] = 152 + checker
+      rgba[off + 2] = 120 + checker
+      rgba[off + 3] = 255
+    }
+  }
+
+  const focus = computeSaliencyFocusFromRgba(rgba, w, h)
+  assert.ok(focus.focusX > 0.65, `expected right-biased focusX, got ${focus.focusX}`)
+  assert.ok(focus.focusY < 0.55, `expected upper-half focusY, got ${focus.focusY}`)
+
+  // Convert focus into 9:16 crop pan coordinates for a 1920x1080 landscape source
+  const pan = focusToPanCoords(focus.focusX, focus.focusY, 1920, 1080, 608, 1080, 1)
+  assert.ok(pan.x > 0.7, `pan.x should shift right to frame right-side subject, got ${pan.x}`)
+
+  // Blur framing mode keeps entire video uncropped inside 9:16 while cover box fills full canvas
+  const info = { width: 1920, height: 1080, duration: 10, focus: [0.5] }
+  const blurFrame = { ratio: '9:16', mode: 'Blur', x: 0.5, y: 0.5, zoom: 1 }
+  const dims = dimensions(info, blurFrame)
+  const fg = place(info, blurFrame, 2, dims.w, dims.h)
+  const bgCover = computeCoverBox(info, dims.w, dims.h, 1)
+  assert.equal(Math.round(fg.dw), dims.w, 'Blur mode foreground must fit full source width')
+  assert.ok(fg.dh < dims.h, 'Blur mode foreground must not hard-crop landscape video in 9:16')
+  assert.ok(bgCover.dw >= dims.w && bgCover.dh >= dims.h, 'Blur cover backdrop must fill full viewport')
+
+  // readEdit persists Blur mode cleanly
+  const saved = readEdit(JSON.stringify({ ...newEdit(10), frame: blurFrame }), 10)
+  assert.equal(saved.frame.mode, 'Blur')
+})
+

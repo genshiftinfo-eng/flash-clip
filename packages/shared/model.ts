@@ -15,7 +15,8 @@ export type Info = {
   focus: number[]
 }
 export type Asset = { id: string; name: string; bytes: number; info: Info }
-export type Framing = { ratio: string; mode: 'Auto' | 'Fill' | 'Fit'; x: number; y: number; zoom: number }
+export type FramingMode = 'Auto' | 'Fill' | 'Fit' | 'Blur'
+export type Framing = { ratio: string; mode: FramingMode; x: number; y: number; zoom: number }
 export type Layer = Range & {
   id: string
   offset: number
@@ -537,18 +538,26 @@ export function dimensions(info: Info, frame: Framing, height = 0) {
   const even = (x: number) => Math.max(2, Math.round(x / 2) * 2)
   return { w: even(H * ratio), h: even(H) }
 }
+export function computeCoverBox(info: Pick<Info, 'width' | 'height'>, w: number, h: number, zoom = 1) {
+  const scale = Math.max(w / Math.max(1, info.width), h / Math.max(1, info.height)) * Math.max(1, zoom)
+  const dw = info.width * scale
+  const dh = info.height * scale
+  return { x: (w - dw) * 0.5, y: (h - dh) * 0.5, dw, dh }
+}
 export function place(info: Info, frame: Framing, t: number, w: number, h: number) {
-  const fit = frame.mode === 'Fit',
+  const fit = frame.mode === 'Fit' || frame.mode === 'Blur',
     auto = frame.mode === 'Auto',
     p = info.focus
   const scale = (fit ? Math.min : Math.max)(w / info.width, h / info.height) * frame.zoom
   const dw = info.width * scale,
     dh = info.height * scale
-  const idx = clamp((t / info.duration) * p.length - 0.5, 0, Math.max(0, p.length - 1)),
+  const idx = clamp((t / Math.max(0.001, info.duration)) * p.length - 0.5, 0, Math.max(0, p.length - 1)),
     i = Math.floor(idx)
   const fx = p.length ? p[i] + ((p[i + 1] ?? p[i]) - p[i]) * (idx - i) : 0.5
-  const x = auto && dw > w ? clamp((fx * dw - w / 2) / (dw - w), 0, 1) : auto ? 0.5 : frame.x
-  return { x: (w - dw) * x, y: (h - dh) * (auto ? 0.5 : frame.y), dw, dh }
+  const autoBaseX = dw > w ? clamp((fx * dw - w / 2) / (dw - w), 0, 1) : 0.5
+  const x = auto ? clamp(autoBaseX + (frame.x - 0.5), 0, 1) : frame.x
+  const y = auto ? clamp(frame.y, 0, 1) : frame.y
+  return { x: (w - dw) * x, y: (h - dh) * y, dw, dh }
 }
 const r = { start: z.number().nonnegative(), end: z.number().positive() }
 const unit = z.number().min(0).max(1)
@@ -576,7 +585,7 @@ export const projectSchema = z.object({
   ),
   frame: z.object({
     ratio: z.enum(['Source', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9']),
-    mode: z.enum(['Auto', 'Fill', 'Fit']),
+    mode: z.enum(['Auto', 'Fill', 'Fit', 'Blur']),
     x: z.number().min(0).max(1),
     y: z.number().min(0).max(1),
     zoom: z.number().min(1).max(4),

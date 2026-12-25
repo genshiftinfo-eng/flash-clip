@@ -665,10 +665,11 @@ export function computeIgStoryGooeyModel(
   t: number,
   preset: CaptionPresetConfig,
   phrase: EnrichedPhrase,
+  dims?: { w: number; h: number },
 ): IgStoryGooeyModel {
   const bg = resolveCaptionBg(e.captionBg)
-  const w = ctx.canvas.width
-  const h = ctx.canvas.height
+  const w = dims?.w ?? ctx.canvas.width
+  const h = dims?.h ?? ctx.canvas.height
   const px = clamp(Math.min(h * 0.056, w * 0.072) * e.size, 18, 92)
   const fontFamily = e.captionFont || e.customFont?.name || preset.typographyPair.primaryFont || 'Plus Jakarta Sans'
   const fontWeight = 800

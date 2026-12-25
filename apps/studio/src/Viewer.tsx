@@ -1,7 +1,7 @@
 import { LayerPreview } from './Layer'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ArrowsLeftRight, Columns } from '@phosphor-icons/react'
-import { clamp, dimensions, place } from '../../../packages/shared/model'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject, type WheelEvent as ReactWheelEvent } from 'react'
+import { ArrowCounterClockwise, ArrowsLeftRight, Columns, Crosshair } from '@phosphor-icons/react'
+import { clamp, computeCoverBox, dimensions, place, type FramingMode } from '../../../packages/shared/model'
 import {
   active,
   evaluateDepthCaptionState,
@@ -16,6 +16,7 @@ import { SocialStageOverlay } from './SocialStageOverlay'
 import { loadStoredCustomFont } from '../../../packages/caption-engine/customFonts'
 import { read } from '../../../packages/storage'
 import { WebGL2Compositor } from '../../../packages/media-core/compositor'
+import { detectSmartFrameFocus, focusToPanCoords } from '../../../packages/media-core/smartReframe'
 import { computeShutterBlur, speedAtSourceTime } from '../../../packages/media-core/speedRamp'
 import { computeDuckingEnvelope, gainAtTime } from '../../../packages/media-core/audioPro'
 import {
@@ -94,12 +95,37 @@ export function Viewer({
     [lutVersion, setLutVersion] = useState(0),
     [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 }),
     [hoverTransProgress, setHoverTransProgress] = useState(1),
-    [segmenterReady, setSegmenterReady] = useState(false)
+    [segmenterReady, setSegmenterReady] = useState(false),
+    [frameDragState, setFrameDragState] = useState<{ active: boolean; snapX: boolean; snapY: boolean }>({
+      active: false,
+      snapX: false,
+      snapY: false,
+    })
   const lastLutKeyRef = useRef<string>('')
+  const frameDragRef = useRef<{
+    pointerId: number
+    startClientX: number
+    startClientY: number
+    startPanX: number
+    startPanY: number
+    excessX: number
+    excessY: number
+    boxW: number
+    boxH: number
+    moved: boolean
+    modeWasAuto: boolean
+  } | null>(null)
+  const suppressNextClickRef = useRef(false)
 
   const { info } = asset
   const { w, h } = dimensions(info, e.frame),
     { x, y, dw, dh } = place(info, e.frame, t, w, h)
+  const coverBox = computeCoverBox(info, w, h, 1)
+  const blurBackdrop = e.frame.mode === 'Blur' && (Math.abs(dw - w) > 2 || Math.abs(dh - h) > 2)
+  const canPanFrame = !alphaPreview && (dw > w + 1 || dh > h + 1)
+  const frameAdjusted =
+    Math.abs(e.frame.x - 0.5) > 0.008 || Math.abs(e.frame.y - 0.5) > 0.008 || e.frame.zoom > 1.01
+  const showFramingControls = e.frame.ratio !== 'Source' || e.frame.mode !== 'Auto' || frameAdjusted
   const rampSpeed = speedAtSourceTime(e.speedRamp, e.range, t)
   const motionBlur = computeShutterBlur(e.speedRamp, rampSpeed)
 
@@ -130,6 +156,8 @@ export function Viewer({
     y,
     dw,
     dh,
+    blurBackdrop,
+    coverBox,
     alphaPreview,
     motionBlur,
     speedRamp: e.speedRamp,
@@ -148,6 +176,8 @@ export function Viewer({
     y,
     dw,
     dh,
+    blurBackdrop,
+    coverBox,
     alphaPreview,
     motionBlur,
     speedRamp: e.speedRamp,
@@ -350,6 +380,11 @@ export function Viewer({
         boxY: layout.y / layout.h,
         boxW: layout.dw / layout.w,
         boxH: layout.dh / layout.h,
+        blurBackdrop: layout.blurBackdrop,
+        coverBoxX: layout.coverBox.x / layout.w,
+        coverBoxY: layout.coverBox.y / layout.h,
+        coverBoxW: layout.coverBox.dw / layout.w,
+        coverBoxH: layout.coverBox.dh / layout.h,
         alphaCheckerboard: layout.alphaPreview,
         overlayOnly: layout.alphaPreview,
         motionBlur: liveBlur,
@@ -377,6 +412,12 @@ export function Viewer({
     if (!ctx) return
     ctx.clearRect(0, 0, layout.w, layout.h)
     try {
+      if (layout.blurBackdrop) {
+        ctx.save()
+        if ('filter' in ctx) ctx.filter = 'blur(24px) brightness(0.58)'
+        ctx.drawImage(v, layout.coverBox.x, layout.coverBox.y, layout.coverBox.dw, layout.coverBox.dh)
+        ctx.restore()
+      }
       ctx.drawImage(v, layout.x, layout.y, layout.dw, layout.dh)
     } catch {
       /* video still decoding */
@@ -451,6 +492,7 @@ export function Viewer({
     y,
     dw,
     dh,
+    blurBackdrop,
     alphaPreview,
     motionBlur,
     effectiveColorGrade,
@@ -528,7 +570,7 @@ export function Viewer({
   const paintCaptionRef = useRef<(overrideT?: number) => void>(() => {})
   paintCaptionRef.current = (overrideT?: number) => {
     const c = canvas.current
-    if (!c) return
+    if (!c || c.width <= 0 || c.height <= 0) return
     const ctx = c.getContext('2d')
     if (!ctx) return
     const sampleTime = typeof overrideT === 'number' && Number.isFinite(overrideT) ? overrideT : t
@@ -570,72 +612,96 @@ export function Viewer({
       }
     }
 
-    ctx.clearRect(0, 0, c.width, c.height)
-    const { edit, sampleT } = buildCaptionEdit()
-    const basePreset =
-      edit.captions && !edit.kinetic && edit.motionPresetId
-        ? getMotionPresetById(edit.motionPresetId)
-        : null
-    const activeLayout = edit.motionPresetOverrides?.layoutEngine ?? basePreset?.layoutEngine
-    const domIgGooeyActive =
-      activeLayout === 'ig-story-gooey' &&
-      Boolean(edit.captionBg?.enabled) &&
-      edit.captionBg?.mode === 'line' &&
-      edit.captionBg?.style === 'solid' &&
-      (edit.captionBg?.borderWidth ?? 0) === 0 &&
-      e.words.length > 0 &&
-      !evaluateDepthCaptionState(edit, sampleT).renderBehindSubject
-    if (domIgGooeyActive) {
-      return
-    }
-    const depthEval = evaluateDepthCaptionState(edit, sampleT)
-    if (depthEval.renderBehindSubject && !alphaPreview) {
-      const v = video.current
-      const useGlSource = Boolean(glActive && glPainted && glCanvas.current)
-      const source = useGlSource
-        ? glCanvas.current
-        : v && v.readyState >= 2 && v.videoWidth > 0
-          ? v
+    try {
+      ctx.clearRect(0, 0, c.width, c.height)
+      const { edit, sampleT } = buildCaptionEdit()
+      const basePreset =
+        edit.captions && !edit.kinetic && edit.motionPresetId
+          ? getMotionPresetById(edit.motionPresetId)
           : null
-      if (source) {
-        renderOccludedCaptionFrame({
-          ctx,
-          videoSource: source,
-          placement: useGlSource ? { x: 0, y: 0, dw: w, dh: h } : { x, y, dw, dh },
-          edit,
-          timeSec: sampleT,
-          segmenter: getSharedSubjectSegmenter(),
-          cacheNamespace: `${asset.id}:${useGlSource ? 'gl' : 'raw'}`,
-          skipBackgroundPass: true,
-          paintForegroundCaption: overlay,
-        })
+      const activeLayout = edit.motionPresetOverrides?.layoutEngine ?? basePreset?.layoutEngine
+      const domIgGooeyActive =
+        activeLayout === 'ig-story-gooey' &&
+        Boolean(edit.captionBg?.enabled) &&
+        edit.captionBg?.mode === 'line' &&
+        edit.captionBg?.style === 'solid' &&
+        (edit.captionBg?.borderWidth ?? 0) === 0 &&
+        e.words.length > 0 &&
+        !evaluateDepthCaptionState(edit, sampleT).renderBehindSubject
+      if (domIgGooeyActive) {
         return
       }
+      const depthEval = evaluateDepthCaptionState(edit, sampleT)
+      if (depthEval.renderBehindSubject && !alphaPreview) {
+        const v = video.current
+        const useGlSource = Boolean(glActive && glPainted && glCanvas.current)
+        const source = useGlSource
+          ? glCanvas.current
+          : v && v.readyState >= 2 && v.videoWidth > 0
+            ? v
+            : null
+        if (source) {
+          const layout = latestLayout.current
+          const geomKey = useGlSource
+            ? `${asset.id}:gl:${layout.w}x${layout.h}:${Math.round(layout.x)},${Math.round(layout.y)},${Math.round(layout.dw)}x${Math.round(layout.dh)}`
+            : `${asset.id}:raw:${layout.w}x${layout.h}`
+          renderOccludedCaptionFrame({
+            ctx,
+            videoSource: source,
+            placement: useGlSource
+              ? { x: 0, y: 0, dw: layout.w, dh: layout.h }
+              : { x: layout.x, y: layout.y, dw: layout.dw, dh: layout.dh },
+            edit,
+            timeSec: sampleT,
+            segmenter: getSharedSubjectSegmenter(),
+            cacheNamespace: geomKey,
+            skipBackgroundPass: true,
+            paintForegroundCaption: overlay,
+          })
+          return
+        }
+      }
+      overlay(ctx, edit, sampleT)
+    } catch {
+      /* isolate transient caption/canvas errors so stage playback never crashes */
     }
-    overlay(ctx, edit, sampleT)
   }
 
+  // Dedicated one-shot font preloader (NEVER runs on playback time ticks `t`)
+  const needsCaptionFonts = Boolean(e.words.length || e.title || previewOverride?.motionPresetId)
   useEffect(() => {
-    paintCaptionRef.current()
-    if (e.words.length || e.title || previewOverride?.motionPresetId) {
-      let canceled = false
-      const loaders: Promise<unknown>[] = [loadAllCaptionFonts(document.fonts, '/runtime/'), document.fonts.ready]
-      if (e.kinetic?.customFontId && e.kinetic.customFontName) {
-        loaders.push(loadStoredCustomFont(e.kinetic.customFontId, e.kinetic.customFontName, read, document.fonts))
-      }
-      if (e.customFont?.id && e.customFont.name) {
-        loaders.push(loadStoredCustomFont(e.customFont.id, e.customFont.name, read, document.fonts))
-      }
-      Promise.all(loaders)
-        .then(() => document.fonts.ready)
-        .then(() => {
-          if (!canceled) paintCaptionRef.current()
-        })
-      return () => {
-        canceled = true
-      }
+    if (!needsCaptionFonts) return
+    let canceled = false
+    const loaders: Promise<unknown>[] = [loadAllCaptionFonts(document.fonts, '/runtime/'), document.fonts.ready]
+    if (e.kinetic?.customFontId && e.kinetic.customFontName) {
+      loaders.push(loadStoredCustomFont(e.kinetic.customFontId, e.kinetic.customFontName, read, document.fonts))
+    }
+    if (e.customFont?.id && e.customFont.name) {
+      loaders.push(loadStoredCustomFont(e.customFont.id, e.customFont.name, read, document.fonts))
+    }
+    void Promise.all(loaders)
+      .then(() => document.fonts.ready)
+      .then(() => {
+        if (!canceled) paintCaptionRef.current()
+      })
+    return () => {
+      canceled = true
     }
   }, [
+    needsCaptionFonts,
+    e.kinetic?.customFontId,
+    e.kinetic?.customFontName,
+    e.customFont?.id,
+    e.customFont?.name,
+  ])
+
+  // Paint captions immediately when paused/scrubbing or when caption styling/frame geometry changes.
+  // During active playback, the rVFC/rAF loop above drives synchronized 60fps painting without React thrash.
+  useEffect(() => {
+    if (playing) return
+    paintCaptionRef.current()
+  }, [
+    playing,
     t,
     e,
     previewOverride?.motionPresetId,
@@ -651,8 +717,121 @@ export function Viewer({
     dw,
     dh,
     asset.id,
-    video,
   ])
+
+  const handleSmartReframe = useCallback(() => {
+    const v = video.current
+    const focus = detectSmartFrameFocus(v, {
+      segmenter: getSharedSubjectSegmenter(),
+      namespace: `${asset.id}:smart`,
+      timeSec: v?.currentTime ?? t,
+    })
+    const pan = focusToPanCoords(focus.focusX, focus.focusY, info.width, info.height, w, h, e.frame.zoom)
+    const nextMode: FramingMode =
+      e.frame.mode === 'Fit' || e.frame.mode === 'Blur' ? 'Fill' : 'Fill'
+    set({
+      frame: {
+        ...e.frame,
+        mode: nextMode,
+        x: pan.x,
+        y: pan.y,
+      },
+    })
+    toast(focus.method === 'person' ? 'Framed on person' : 'Smart-centered on subject')
+  }, [asset.id, e.frame, h, info.height, info.width, set, t, toast, video, w])
+
+  const handleScreenPointerDown = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    if (!canPanFrame || ev.button !== 0) return
+    // Ignore drags starting on interactive overlays (wipe handle, caption drag, social transform handles)
+    const target = ev.target as HTMLElement | null
+    if (target?.closest('.wipe-overlay, .caption-drag, .social-transform-box, button')) return
+
+    const box = ev.currentTarget.getBoundingClientRect()
+    const excessX = Math.max(0, dw - w)
+    const excessY = Math.max(0, dh - h)
+    if (excessX < 1 && excessY < 1) return
+
+    const currentPanX = excessX > 0.5 ? clamp(-x / excessX, 0, 1) : e.frame.x
+    const currentPanY = excessY > 0.5 ? clamp(-y / excessY, 0, 1) : e.frame.y
+
+    frameDragRef.current = {
+      pointerId: ev.pointerId,
+      startClientX: ev.clientX,
+      startClientY: ev.clientY,
+      startPanX: currentPanX,
+      startPanY: currentPanY,
+      excessX,
+      excessY,
+      boxW: Math.max(1, box.width),
+      boxH: Math.max(1, box.height),
+      moved: false,
+      modeWasAuto: e.frame.mode === 'Auto',
+    }
+    try {
+      ev.currentTarget.setPointerCapture(ev.pointerId)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const handleScreenPointerMove = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    const st = frameDragRef.current
+    if (!st || st.pointerId !== ev.pointerId) return
+    const dxPx = ev.clientX - st.startClientX
+    const dyPx = ev.clientY - st.startClientY
+    if (!st.moved && Math.hypot(dxPx, dyPx) < 4) return
+
+    st.moved = true
+    // Convert screen-pixel drag into canvas-pixel offset, then into normalized [0..1] pan
+    const canvasDx = (dxPx / st.boxW) * w
+    const canvasDy = (dyPx / st.boxH) * h
+
+    let nx = st.excessX > 0.5 ? clamp(st.startPanX - canvasDx / st.excessX, 0, 1) : st.startPanX
+    let ny = st.excessY > 0.5 ? clamp(st.startPanY - canvasDy / st.excessY, 0, 1) : st.startPanY
+
+    const snapX = !ev.altKey && st.excessX > 0.5 && Math.abs(nx - 0.5) < 0.02
+    const snapY = !ev.altKey && st.excessY > 0.5 && Math.abs(ny - 0.5) < 0.02
+    if (snapX) nx = 0.5
+    if (snapY) ny = 0.5
+
+    setFrameDragState({ active: true, snapX, snapY })
+    set(
+      {
+        frame: {
+          ...e.frame,
+          mode: st.modeWasAuto ? 'Fill' : e.frame.mode,
+          x: Math.round(nx * 1000) / 1000,
+          y: Math.round(ny * 1000) / 1000,
+        },
+      },
+      true,
+    )
+  }
+
+  const handleScreenPointerUp = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    const st = frameDragRef.current
+    if (!st || st.pointerId !== ev.pointerId) return
+    frameDragRef.current = null
+    if (ev.currentTarget.hasPointerCapture(ev.pointerId)) {
+      ev.currentTarget.releasePointerCapture(ev.pointerId)
+    }
+    if (st.moved) {
+      suppressNextClickRef.current = true
+      setFrameDragState({ active: false, snapX: false, snapY: false })
+      // Commit final pan to undo history cleanly
+      set({ frame: { ...e.frame } }, false)
+    }
+  }
+
+  const handleScreenWheel = (ev: ReactWheelEvent<HTMLDivElement>) => {
+    if (!ev.altKey && !ev.ctrlKey && !ev.metaKey) return
+    ev.preventDefault()
+    const factor = ev.deltaY < 0 ? 1.06 : 1 / 1.06
+    const nextZoom = clamp(Math.round(e.frame.zoom * factor * 100) / 100, 1, 4)
+    if (nextZoom !== e.frame.zoom) {
+      set({ frame: { ...e.frame, zoom: nextZoom } }, true)
+    }
+  }
 
   const ratio = w / Math.max(1, h)
   const fittedSize = useMemo(() => {
@@ -699,6 +878,53 @@ export function Viewer({
               )
             })}
           </div>
+
+          {showFramingControls && (
+            <div className="stage-hud-seg" role="group" aria-label="Video framing mode">
+              {(['Auto', 'Fill', 'Fit', 'Blur'] as const).map((mode) => {
+                const activeMode = e.frame.mode === mode
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={'stage-hud-btn' + (activeMode ? ' on' : '')}
+                    aria-pressed={activeMode}
+                    onClick={() => set({ frame: { ...e.frame, mode } })}
+                    title={
+                      mode === 'Auto'
+                        ? 'Auto-track subject across timeline'
+                        : mode === 'Fill'
+                          ? 'Fill frame (drag video on stage to adjust)'
+                          : mode === 'Fit'
+                            ? 'Show entire uncropped frame'
+                            : 'Show full video over blurred backdrop'
+                    }
+                  >
+                    {mode}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                className="stage-hud-btn stage-hud-action"
+                onClick={handleSmartReframe}
+                title="Detect person/subject and center crop automatically"
+              >
+                <Crosshair size={12} weight="bold" />
+                Smart
+              </button>
+              {frameAdjusted && (
+                <button
+                  type="button"
+                  className="stage-hud-btn"
+                  onClick={() => set({ frame: { ...e.frame, x: 0.5, y: 0.5, zoom: 1 } })}
+                  title="Reset video pan and zoom"
+                >
+                  <ArrowCounterClockwise size={12} weight="bold" />
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="stage-hud-seg" role="group" aria-label="Platform safe zone guides">
             {(
@@ -815,10 +1041,26 @@ export function Viewer({
 
           return (
             <div
-              className={'screen' + (alphaPreview || vis?.bgRemoval || vis?.chromaKey.enabled ? ' alpha-stage' : '')}
+              className={
+                'screen' +
+                (alphaPreview || vis?.bgRemoval || vis?.chromaKey.enabled ? ' alpha-stage' : '') +
+                (canPanFrame ? ' pannable' : '') +
+                (frameDragState.active ? ' panning' : '')
+              }
               style={screenStyle}
-              onClick={toggle}
+              onClick={() => {
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false
+                  return
+                }
+                toggle()
+              }}
               onDoubleClick={onFullscreen}
+              onPointerDown={handleScreenPointerDown}
+              onPointerMove={handleScreenPointerMove}
+              onPointerUp={handleScreenPointerUp}
+              onPointerCancel={handleScreenPointerUp}
+              onWheel={handleScreenWheel}
             >
               <div
                 className="stage-media-fx"
@@ -991,6 +1233,19 @@ export function Viewer({
                   </div>
                 </div>
               )}
+              {frameDragState.active && (
+                <div className="frame-guide-overlay" aria-hidden="true">
+                  <div className="frame-thirds-v left" />
+                  <div className="frame-thirds-v right" />
+                  <div className="frame-thirds-h top" />
+                  <div className="frame-thirds-h bottom" />
+                  {frameDragState.snapX && <div className="frame-snap-line v" />}
+                  {frameDragState.snapY && <div className="frame-snap-line h" />}
+                  <span className="frame-pan-badge tabular">
+                    {Math.round(e.frame.x * 100)}% · {Math.round(e.frame.y * 100)}% · {e.frame.zoom.toFixed(2)}×
+                  </span>
+                </div>
+              )}
               {moveCaptions && e.captions && active(e.words, t) >= 0 && (
                 <div
                   className="caption-drag"
@@ -999,6 +1254,7 @@ export function Viewer({
                   onDoubleClick={(ev) => ev.stopPropagation()}
                   onClick={(ev) => ev.stopPropagation()}
                   onPointerDown={(ev) => {
+                    ev.stopPropagation()
                     ev.currentTarget.setPointerCapture(ev.pointerId)
                     ev.preventDefault()
                   }}

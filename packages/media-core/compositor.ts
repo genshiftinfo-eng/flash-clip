@@ -17,6 +17,12 @@ export type CompositorParams = {
   alphaCheckerboard?: boolean
   // Hide base video so only transparent overlays/captions are previewed
   overlayOnly?: boolean
+  // Cinematic blurred cover-fill backdrop behind Fit/uncropped foreground video ('Blur' framing mode)
+  blurBackdrop?: boolean
+  coverBoxX?: number
+  coverBoxY?: number
+  coverBoxW?: number
+  coverBoxH?: number
   // Step 3 Optical Shutter Motion Blur (0 = off, up to 1.5 at high speed + 360deg shutter)
   motionBlur?: number
   // Step 5 Color Studio + Halation + Bloom + Before/After split wipe
@@ -52,9 +58,11 @@ out vec4 fragColor;
 uniform sampler2D uSource;
 uniform sampler3D uLut3D;
 uniform vec4 uBox;
+uniform vec4 uCoverBox;
 uniform vec2 uResolution;
 uniform int uAlphaChecker;
 uniform int uOverlayOnly;
+uniform int uBlurBackdrop;
 uniform int uHasTexture;
 uniform int uHasLut;
 uniform float uLutSize;
@@ -92,6 +100,21 @@ vec4 sampleShutterAccum(vec2 uv, float blur) {
   return acc / max(totalW, 0.0001);
 }
 
+vec3 sampleBlurredCover(vec2 uv) {
+  vec2 cUv = clamp((uv - uCoverBox.xy) / max(uCoverBox.zw, vec2(0.0001)), vec2(0.002), vec2(0.998));
+  vec2 stepUv = vec2(0.018, 0.018);
+  vec3 acc = texture(uSource, cUv).rgb * 0.20;
+  acc += texture(uSource, clamp(cUv + vec2(stepUv.x, 0.0), vec2(0.002), vec2(0.998))).rgb * 0.11;
+  acc += texture(uSource, clamp(cUv - vec2(stepUv.x, 0.0), vec2(0.002), vec2(0.998))).rgb * 0.11;
+  acc += texture(uSource, clamp(cUv + vec2(0.0, stepUv.y), vec2(0.002), vec2(0.998))).rgb * 0.11;
+  acc += texture(uSource, clamp(cUv - vec2(0.0, stepUv.y), vec2(0.002), vec2(0.998))).rgb * 0.11;
+  acc += texture(uSource, clamp(cUv + vec2(stepUv.x, stepUv.y) * 1.4, vec2(0.002), vec2(0.998))).rgb * 0.09;
+  acc += texture(uSource, clamp(cUv + vec2(-stepUv.x, stepUv.y) * 1.4, vec2(0.002), vec2(0.998))).rgb * 0.09;
+  acc += texture(uSource, clamp(cUv + vec2(stepUv.x, -stepUv.y) * 1.4, vec2(0.002), vec2(0.998))).rgb * 0.09;
+  acc += texture(uSource, clamp(cUv + vec2(-stepUv.x, -stepUv.y) * 1.4, vec2(0.002), vec2(0.998))).rgb * 0.09;
+  return acc * 0.58;
+}
+
 vec3 applyPrimaryAndLut(vec3 rgb) {
   vec3 c = rgb * exp2(uExposure);
   // Filmic mid-grey contrast pivot at 0.5
@@ -127,7 +150,11 @@ void main() {
   bool inside = localUv.x >= 0.0 && localUv.x <= 1.0 && localUv.y >= 0.0 && localUv.y <= 1.0;
 
   if (!inside || uHasTexture == 0) {
-    if (uAlphaChecker == 1) {
+    if (uBlurBackdrop == 1 && uHasTexture == 1 && uAlphaChecker == 0) {
+      vec3 bgRgb = sampleBlurredCover(vUv);
+      if (uGradeEnabled == 1) bgRgb = applyPrimaryAndLut(bgRgb);
+      fragColor = vec4(bgRgb, 1.0);
+    } else if (uAlphaChecker == 1) {
       fragColor = vec4(checker(vUv), 1.0);
     } else {
       fragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -482,9 +509,11 @@ export class WebGL2Compositor {
       'uSource',
       'uLut3D',
       'uBox',
+      'uCoverBox',
       'uResolution',
       'uAlphaChecker',
       'uOverlayOnly',
+      'uBlurBackdrop',
       'uHasTexture',
       'uHasLut',
       'uLutSize',
@@ -684,9 +713,17 @@ export class WebGL2Compositor {
       gl.uniform1i(this.baseU.uSource, 0)
       gl.uniform1i(this.baseU.uLut3D, 1)
       gl.uniform4f(this.baseU.uBox, params.boxX, params.boxY, params.boxW, params.boxH)
+      gl.uniform4f(
+        this.baseU.uCoverBox,
+        params.coverBoxX ?? 0,
+        params.coverBoxY ?? 0,
+        params.coverBoxW ?? 1,
+        params.coverBoxH ?? 1,
+      )
       gl.uniform2f(this.baseU.uResolution, w, h)
       gl.uniform1i(this.baseU.uAlphaChecker, params.alphaCheckerboard ? 1 : 0)
       gl.uniform1i(this.baseU.uOverlayOnly, params.overlayOnly ? 1 : 0)
+      gl.uniform1i(this.baseU.uBlurBackdrop, params.blurBackdrop ? 1 : 0)
       gl.uniform1i(this.baseU.uHasTexture, this.hasTexture ? 1 : 0)
       gl.uniform1i(this.baseU.uHasLut, gradeOn && this.lutSize >= 2 ? 1 : 0)
       gl.uniform1f(this.baseU.uLutSize, this.lutSize)

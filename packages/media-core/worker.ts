@@ -24,7 +24,7 @@ import {
 } from 'mediabunny'
 import { loadLayer, type OverlayVideo } from './layer'
 import { registerAacEncoder } from '@mediabunny/aac-encoder'
-import { clamp, dimensions, place, type Info, type Render } from '../shared/model'
+import { clamp, computeCoverBox, dimensions, place, type Info, type Render } from '../shared/model'
 import { directory, read, store } from '../storage'
 import { sequence } from './sequence'
 import { muxWithPreRenderedMixdown } from './mixdownMux'
@@ -314,6 +314,21 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false, mixdownA
         async process(sample) {
           const t = sample.timestamp + e.range.start
           const { x, y, dw, dh } = place(info, e.frame, t, w, h)
+          const useBlurBg =
+            !isAlpha &&
+            !overlayOnly &&
+            e.frame.mode === 'Blur' &&
+            (Math.abs(dw - w) > 2 || Math.abs(dh - h) > 2)
+          const cover = useBlurBg ? computeCoverBox(info, w, h, 1) : null
+          const drawBlurBg = (targetCtx: OffscreenCanvasRenderingContext2D) => {
+            if (!cover) return
+            targetCtx.save()
+            if ('filter' in targetCtx) {
+              ;(targetCtx as unknown as CanvasRenderingContext2D).filter = 'blur(24px) brightness(0.58)'
+            }
+            sample.draw(targetCtx, cover.x, cover.y, cover.dw, cover.dh)
+            targetCtx.restore()
+          }
           if (glComp && glCanvas && stageCanvas && stageCtx && !overlayOnly && e.colorGrade) {
             if (isAlpha) {
               stageCtx.clearRect(0, 0, w, h)
@@ -323,6 +338,7 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false, mixdownA
               stageCtx.fillRect(0, 0, w, h)
               ctx.fillStyle = 'black'
               ctx.fillRect(0, 0, w, h)
+              drawBlurBg(stageCtx)
             }
             sample.draw(stageCtx, x, y, dw, dh)
             const rendered = glComp.renderFrame(stageCanvas, {
@@ -343,6 +359,7 @@ async function convert(file: Blob, c: Render, id?: string, pcm = false, mixdownA
           } else {
             ctx.fillStyle = 'black'
             ctx.fillRect(0, 0, w, h)
+            drawBlurBg(ctx)
             sample.draw(ctx, x, y, dw, dh)
           }
           await layer?.draw(ctx, t)

@@ -605,7 +605,18 @@ export function StyleGallery({
                   label="Subject depth occlusion"
                   options={OCCLUSION_MODE_LABELS}
                   value={effectiveOcclusion}
-                  change={(v) => updateOverrides({ occlusionMode: v as OcclusionMode })}
+                  change={(v) => {
+                    const nextMode = v as OcclusionMode
+                    updateOverrides({
+                      occlusionMode: nextMode,
+                      vocalEcho:
+                        nextMode === 'behind-subject'
+                          ? (e.motionPresetOverrides?.vocalEcho ?? false)
+                          : nextMode === 'none'
+                            ? false
+                            : e.motionPresetOverrides?.vocalEcho,
+                    })
+                  }}
                 />
               </div>
               {effectiveOcclusion !== 'none' && (
