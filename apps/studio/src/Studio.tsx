@@ -11,6 +11,7 @@ import {
   Plus,
   Rows,
   Scissors,
+  ShareNetwork,
   SidebarSimple,
   SlidersHorizontal,
   TerminalWindow,
@@ -23,40 +24,68 @@ import { createColorPreset, DEFAULT_COLOR_GRADE } from '../../../packages/media-
 import { createSpeedRampPreset } from '../../../packages/media-core/speedRamp'
 import { splitWords } from '../../../packages/caption-engine'
 import { basename, clamp, type Format, type Range } from '../../../packages/shared/model'
-import { Icon, Modal, type Controls, type Popup, type RailTool, type Tool } from './common'
+import { Icon, Modal, type Controls, type Popup, type RailTool, type StagePreviewOverride, type Tool } from './common'
 import { extension, useMedia } from './useMedia'
 import { QlipixLogo } from './components/QlipixLogo'
 import { consumePendingIntent } from './lib/pendingMedia'
 import { Viewer } from './Viewer'
-import { Timeline } from './Timeline'
+import { PlayerTransportBar, Timeline } from './Timeline'
 import { Downloads } from './Downloads'
-import { Media, Trim, SavedClips, AudioPanel, Frame } from './Tools'
+import { Media, Trim, type EditSubTab } from './Tools'
 import { Captions } from './Captions'
 import { ColorStudioPanel } from './ColorStudioPanel'
 import { VisualsPanel } from './VisualsPanel'
 import { DirectorPanel } from './DirectorPanel'
+import { SocialPanel } from './SocialPanel'
+import { AudioHubPanel } from './AudioHubPanel'
 import { parseLocalDirectorPrompt } from '../../../packages/ai/director'
 import { ExportDialog, ImportDialog, Record, CommandMenu } from './Dialogs'
 import { getToolBySlug, resolveToolSlugFromLocation } from './seo/toolsRegistry'
 import { useSeoHead } from './seo/SeoEngine'
 import type { ExportPreset } from '../../../packages/media-core/capabilities'
+import {
+  hydrateSocialOverlayClips,
+  serializeSocialClip,
+  socialBrandKitStore,
+  socialOverlayStore,
+} from '../../../packages/social-overlays'
+import {
+  extractAudioFromVideoBlob,
+  hydrateStoredAudioAsset,
+  importAudioBlob,
+} from './lib/audio/audio-decoder'
+import { audioScheduler } from './lib/audio/audio-scheduler'
+import { audioEngineStore } from './lib/audio/audio-store'
+import type { AudioTrackRole } from './lib/audio/types'
+
+const STUDIO_AUDIO_FILE_RE = /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
+function isDroppedAudioFile(file: File): boolean {
+  return file.type.startsWith('audio/') || STUDIO_AUDIO_FILE_RE.test(file.name)
+}
+function inferDroppedAudioRole(name: string, duration: number): AudioTrackRole {
+  const lower = name.toLowerCase()
+  if (/(sfx|whoosh|pop|click|hit|impact|bell|ping|riser|bleep)/.test(lower) || duration < 4.5) return 'sfx'
+  if (/(voice|vocal|narration|mic|podcast|speech|vo_)/.test(lower)) return 'voice'
+  return 'music'
+}
 
 const RAIL_TOOLS: readonly { id: RailTool; label: string; icon: typeof FolderSimple }[] = [
   { id: 'Media', label: 'Media', icon: FolderSimple },
   { id: 'Trim', label: 'Edit', icon: Scissors },
   { id: 'Captions', label: 'Captions', icon: ClosedCaptioning },
+  { id: 'Social', label: 'Social', icon: ShareNetwork },
   { id: 'Visuals', label: 'Visuals', icon: MagicWand },
   { id: 'Color', label: 'Color', icon: SlidersHorizontal },
   { id: 'Audio', label: 'Audio', icon: Waveform },
 ]
 
-const DRAWER_DEFAULT = 272
-const DRAWER_MIN = 220
-const DRAWER_MAX = 420
-const TIMELINE_DEFAULT = 220
-const TIMELINE_MIN = 140
-const TIMELINE_MAX = 440
-const TIMELINE_COLLAPSED_HEIGHT = 40
+const DRAWER_DEFAULT = 312
+const DRAWER_MIN = 280
+const DRAWER_MAX = 440
+const TIMELINE_DEFAULT = 284
+const TIMELINE_MIN = 200
+const TIMELINE_MAX = 520
+const TIMELINE_COLLAPSED_HEIGHT = 36
 const SPEED_OPTIONS = ['0.5', '1', '1.5', '2'] as const
 
 function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
@@ -125,10 +154,14 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
   const [draggingH, setDraggingH] = useState<boolean>(false)
 
   const [mediaSubTab, setMediaSubTab] = useState<'files' | 'links'>('files')
+  const [editSubTab, setEditSubTab] = useState<EditSubTab>('trim')
+  const [stagePreview, setStagePreview] = useState<StagePreviewOverride>(null)
   const [captionsInitialTab, setCaptionsInitialTab] = useState<string | undefined>(
     initialTool?.inspectorTarget === 'kinetic-captions' ? 'Kinetic' : undefined,
   )
   const [exportInitialTab, setExportInitialTab] = useState<'export' | 'history'>('export')
+  const [audioHubInitialTab, setAudioHubInitialTab] = useState<'import' | 'record' | 'sfx' | undefined>(undefined)
+  const [masterVolume, setMasterVolume] = useState<number>(1)
 
   const [popup, modal] = useState<Popup>(null)
   const [loop, setLoop] = useState(false)
@@ -182,6 +215,67 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     if (asset?.name) setTitleDraft(basename(asset.name))
   }, [asset?.id, asset?.name])
 
+  useEffect(() => {
+    setStagePreview(null)
+  }, [railTab, asset?.id])
+
+  useEffect(() => {
+    void socialBrandKitStore.hydrate()
+  }, [])
+
+  useEffect(() => {
+    let canceled = false
+    const serialized = e?.socialOverlays ?? []
+    void hydrateSocialOverlayClips(serialized, socialOverlayStore.getClips()).then((hydrated) => {
+      if (!canceled) {
+        socialOverlayStore.setClipsFromProject(hydrated)
+      }
+    })
+    return () => {
+      canceled = true
+    }
+  }, [asset?.id, e?.socialOverlays])
+
+  const hydratedAudioProjectRef = useRef<string | null>(null)
+  useEffect(() => {
+    const projectId = asset?.id ?? null
+    if (projectId === hydratedAudioProjectRef.current) return
+    hydratedAudioProjectRef.current = projectId
+    audioScheduler.pause()
+
+    const saved = e?.multiTrackAudio
+    audioEngineStore.loadSerializedState(saved)
+    if (!saved || saved.assets.length === 0) return
+
+    let canceled = false
+    audioEngineStore.setHydrating(true)
+    void Promise.all(
+      saved.assets.map(async (meta) => {
+        if (audioEngineStore.getBuffer(meta.id)) return
+        const hydrated = await hydrateStoredAudioAsset(meta)
+        if (!canceled && hydrated) {
+          audioEngineStore.addAsset(hydrated.asset, hydrated.buffer)
+        }
+      }),
+    ).finally(() => {
+      if (!canceled) audioEngineStore.setHydrating(false)
+    })
+
+    return () => {
+      canceled = true
+    }
+  }, [asset?.id, e?.multiTrackAudio])
+
+  useEffect(() => {
+    return () => {
+      audioScheduler.pause()
+    }
+  }, [])
+
+  const persistAudio = useCallback(() => {
+    m.patch({ multiTrackAudio: audioEngineStore.serialize() })
+  }, [m])
+
   const updateDrawerOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     setDrawerOpen((prev) => {
       const value = typeof next === 'function' ? next(prev) : next
@@ -189,6 +283,190 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       return value
     })
   }, [])
+
+  const handleDetachVideoAudio = useCallback(async () => {
+    if (!asset || !e || !asset.info.audio) {
+      toast('This video has no embedded audio track to detach.')
+      return
+    }
+    try {
+      const videoBlob = await m.getFile()
+      const { asset: audioAsset, buffer } = await extractAudioFromVideoBlob(videoBlob, asset.name, asset.id)
+      audioEngineStore.addAsset(audioAsset, buffer)
+      const track = audioEngineStore.ensureTrackForRole('video-extracted')
+      audioEngineStore.addClip({
+        assetId: audioAsset.id,
+        trackId: track.id,
+        startTime: 0,
+        duration: Math.min(asset.info.duration, audioAsset.duration),
+      })
+      m.patch({
+        muted: true,
+        multiTrackAudio: audioEngineStore.serialize(),
+      })
+      audioScheduler.scheduleRebuildIfPlaying()
+      setRailTab('Audio')
+      updateDrawerOpen(true)
+      toast('Detached video audio to dedicated timeline track.')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to detach video audio.')
+    }
+  }, [asset, e, m, toast, updateDrawerOpen])
+
+  const handleDropAudioFiles = useCallback(
+    async (droppedFiles: File[], dropTimeSec: number) => {
+      if (!droppedFiles.length) return
+      let added = 0
+      try {
+        for (const file of droppedFiles) {
+          const { asset: audioAsset, buffer } = await importAudioBlob({
+            blob: file,
+            name: file.name,
+            mimeType: file.type,
+            includeBeats: true,
+          })
+          audioEngineStore.addAsset(audioAsset, buffer)
+          const role = inferDroppedAudioRole(file.name, audioAsset.duration)
+          const track = audioEngineStore.ensureTrackForRole(role)
+          audioEngineStore.addClip({
+            assetId: audioAsset.id,
+            trackId: track.id,
+            startTime: Math.max(0, dropTimeSec),
+          })
+          added++
+        }
+        if (added > 0) {
+          audioScheduler.scheduleRebuildIfPlaying()
+          persistAudio()
+          setRailTab('Audio')
+          updateDrawerOpen(true)
+          toast(`Added ${added} audio track${added > 1 ? 's' : ''} at ${dropTimeSec.toFixed(1)}s.`)
+        }
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not decode dropped audio file.')
+      }
+    },
+    [persistAudio, toast, updateDrawerOpen],
+  )
+
+  const handleApplyLinkedVideoCuts = useCallback(
+    (keptSpans: { start: number; end: number }[]) => {
+      if (!e || keptSpans.length === 0) return
+      const nextClips = keptSpans.map((span, idx) => ({
+        id: crypto.randomUUID(),
+        name: `Jump Cut ${String(idx + 1).padStart(2, '0')}`,
+        start: clamp(span.start, 0, asset?.info.duration ?? span.end),
+        end: clamp(span.end, 0, asset?.info.duration ?? span.end),
+      }))
+      m.patch({
+        clips: nextClips,
+        multiTrackAudio: audioEngineStore.serialize(),
+      })
+      toast(`Synced ${nextClips.length} jump-cut video clips (export as Joined clips).`)
+    },
+    [asset?.info.duration, e, m, toast],
+  )
+
+  const handleDeleteSelected = useCallback(() => {
+    const selectedAudio = audioEngineStore.getSelectedClip()
+    if (selectedAudio) {
+      audioEngineStore.deleteClip(selectedAudio.id)
+      audioScheduler.scheduleRebuildIfPlaying()
+      persistAudio()
+      toast('Removed audio clip.')
+      return
+    }
+    const selectedSocialId = socialOverlayStore.getSelectedId()
+    if (selectedSocialId) {
+      socialOverlayStore.deleteClip(selectedSocialId)
+      m.patch({ socialOverlays: socialOverlayStore.getClips().map(serializeSocialClip) })
+      toast('Removed social overlay.')
+      return
+    }
+    if (asset && e && (e.range.start > 0 || e.range.end < asset.info.duration)) {
+      m.patch({ range: { start: 0, end: asset.info.duration } })
+      toast('Reset video trim range.')
+    }
+  }, [asset, e, m, persistAudio, toast])
+
+  const handleDuplicateSelected = useCallback(() => {
+    const selectedAudio = audioEngineStore.getSelectedClip()
+    if (selectedAudio) {
+      const dup = audioEngineStore.addClip({
+        assetId: selectedAudio.assetId,
+        trackId: selectedAudio.trackId,
+        startTime: Number((selectedAudio.startTime + selectedAudio.duration + 0.1).toFixed(3)),
+        sourceOffset: selectedAudio.sourceOffset,
+        duration: selectedAudio.duration,
+      })
+      if (!dup) return
+      audioEngineStore.updateClip(dup.id, {
+        volume: selectedAudio.volume,
+        playbackRate: selectedAudio.playbackRate,
+        fadeInSec: selectedAudio.fadeInSec,
+        fadeOutSec: selectedAudio.fadeOutSec,
+        fadeCurve: selectedAudio.fadeCurve,
+      })
+      audioEngineStore.setSelectedClipId(dup.id)
+      audioScheduler.scheduleRebuildIfPlaying()
+      persistAudio()
+      toast('Duplicated audio clip.')
+      return
+    }
+    const selectedSocialId = socialOverlayStore.getSelectedId()
+    if (selectedSocialId) {
+      const orig = socialOverlayStore.getClips().find((cl) => cl.id === selectedSocialId)
+      if (orig && asset) {
+        const nextStart = clamp(orig.startTime + orig.duration + 0.1, 0, Math.max(0, asset.info.duration - 0.5))
+        socialOverlayStore.insertDraftClip({
+          ...orig,
+          id: 'soc-' + crypto.randomUUID(),
+          startTime: nextStart,
+          props: { ...orig.props, comments: orig.props.comments.map((cm) => ({ ...cm })) },
+        })
+        m.patch({ socialOverlays: socialOverlayStore.getClips().map(serializeSocialClip) })
+        toast('Duplicated social overlay.')
+        return
+      }
+    }
+    if (e) {
+      const nextClip = {
+        ...e.range,
+        name: 'Clip ' + String(e.clips.length + 1).padStart(2, '0'),
+        id: crypto.randomUUID(),
+      }
+      m.patch({ clips: [...e.clips, nextClip] })
+      toast('Duplicated range to saved clips.')
+    }
+  }, [asset, e, m, persistAudio, toast])
+
+  const handleOpenVoiceoverRecord = useCallback(() => {
+    audioEngineStore.setSelectedClipId(null)
+    setAudioHubInitialTab('record')
+    setRailTab('Audio')
+    updateDrawerOpen(true)
+  }, [updateDrawerOpen])
+
+  const handleAddAudioTrack = useCallback(
+    (role: AudioTrackRole) => {
+      const tr = audioEngineStore.addTrack(role)
+      persistAudio()
+      toast(`Added ${tr.name} track.`)
+    },
+    [persistAudio, toast],
+  )
+
+  const handleChangeMasterVolume = useCallback(
+    (vol: number) => {
+      const clamped = clamp(vol, 0, 1.5)
+      setMasterVolume(clamped)
+      audioScheduler.setMasterVolume(clamped)
+      if (video.current) {
+        video.current.volume = clamp(clamped, 0, 1)
+      }
+    },
+    [],
+  )
 
   const updateTimelineCollapsed = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     setTimelineCollapsed((prev) => {
@@ -266,6 +544,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
         frame: 'Frame',
         color: 'Color',
         captions: 'Captions',
+        social: 'Social',
+        overlays: 'Social',
         audio: 'Audio',
         export: 'Audio',
         media: 'Media',
@@ -407,7 +687,9 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     const v = video.current
     if (v && asset) {
       v.pause()
-      v.currentTime = clamp(x, 0, asset.info.duration)
+      const clamped = clamp(x, 0, asset.info.duration)
+      v.currentTime = clamped
+      audioScheduler.seek(clamped, +speed)
       update(v.currentTime)
     }
   }
@@ -483,24 +765,30 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     const run = () => {
       if (v.paused) return
       if (v.currentTime >= end.current) {
-        if (loopRef.current) v.currentTime = start.current
-        else {
+        if (loopRef.current) {
+          v.currentTime = start.current
+          audioScheduler.play(start.current, v.playbackRate || 1)
+        } else {
           v.pause()
+          audioScheduler.pause()
           v.currentTime = end.current
           update(v.currentTime)
           return
         }
       }
+      audioScheduler.syncWithVideo(v.currentTime, !v.paused, v.playbackRate || 1)
       update(v.currentTime)
       frame = requestAnimationFrame(run)
     }
     const begin = () => {
       play(true)
+      audioScheduler.play(v.currentTime, v.playbackRate || 1)
       cancelAnimationFrame(frame)
       run()
     }
     const stop = () => {
       cancelAnimationFrame(frame)
+      audioScheduler.pause()
       play(false)
       update(v.currentTime)
     }
@@ -508,6 +796,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       if (loopRef.current) {
         v.currentTime = start.current
         void v.play()
+      } else {
+        audioScheduler.pause()
       }
     }
     v.addEventListener('play', begin)
@@ -518,6 +808,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     play(false)
     return () => {
       cancelAnimationFrame(frame)
+      audioScheduler.pause()
       v.removeEventListener('play', begin)
       v.removeEventListener('pause', stop)
       v.removeEventListener('loadedmetadata', init)
@@ -550,6 +841,22 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
 
   const save = (split = false) => {
     if (!e || !asset) return
+    if (split) {
+      const selectedAudio = audioEngineStore.getSelectedClip()
+      if (
+        selectedAudio &&
+        t > selectedAudio.startTime + 0.05 &&
+        t < selectedAudio.startTime + selectedAudio.duration - 0.05
+      ) {
+        const pair = audioEngineStore.splitClipAt(selectedAudio.id, t)
+        if (pair) {
+          audioScheduler.scheduleRebuildIfPlaying()
+          persistAudio()
+          toast('Split audio clip at playhead.')
+          return
+        }
+      }
+    }
     const { start, end } = e.range
     if (split && Math.min(t - start, end - t) < 1 / asset.info.fps - 0.0001)
       return toast('Place playhead inside selection.')
@@ -742,7 +1049,14 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       else if (k === 'm' && asset.info.audio) m.patch({ muted: !e.muted })
       else if (k === 'l') setLoop(!loop)
       else if (k === 'a' || k === 's') save(k === 's')
-      else if (k === '?') modal('command')
+      else if (k === 'delete' || k === 'backspace') {
+        const selectedAudio = audioEngineStore.getSelectedClip()
+        if (!selectedAudio) return
+        audioEngineStore.deleteClip(selectedAudio.id)
+        audioScheduler.scheduleRebuildIfPlaying()
+        persistAudio()
+        toast('Removed audio clip.')
+      } else if (k === '?') modal('command')
       else return
       ev.preventDefault()
     }
@@ -852,7 +1166,14 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       onDrop={(ev) => {
         ev.preventDefault()
         drag(false)
-        ingest([...ev.dataTransfer.files])
+        const dropped = [...ev.dataTransfer.files]
+        const audioOnly = dropped.filter(isDroppedAudioFile)
+        const videoFiles = dropped.filter((f) => !isDroppedAudioFile(f))
+        if (audioOnly.length > 0 && videoFiles.length === 0) {
+          void handleDropAudioFiles(audioOnly, t)
+          return
+        }
+        ingest(videoFiles.length > 0 ? videoFiles : dropped)
       }}
     >
       {hiddenFileInput}
@@ -1080,30 +1401,24 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             )}
 
             {(railTab === 'Trim' || railTab === 'Frame' || railTab === 'Clips') && (
-              <div className="ed-subtabs" role="tablist" aria-label="Edit tools">
-                {(
-                  [
-                    ['Trim', 'Trim'],
-                    ['Frame', 'Frame'],
-                    ['Clips', 'Clips'],
-                  ] as const
-                ).map(([tabId, tabLabel]) => (
-                  <button
-                    key={tabId}
-                    type="button"
-                    role="tab"
-                    aria-selected={railTab === tabId}
-                    className={'ed-subtab' + (railTab === tabId ? ' on' : '')}
-                    onClick={() => setRailTab(tabId)}
-                  >
-                    {tabLabel}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {railTab === 'Trim' && (
-              <Trim c={c} mark={mark} add={() => save(false)} preview={previewRange} />
+              <Trim
+                c={c}
+                mark={mark}
+                add={() => save(false)}
+                preview={previewRange}
+                projects={m.projects}
+                subTab={
+                  railTab === 'Frame'
+                    ? 'frame'
+                    : railTab === 'Clips'
+                      ? 'clips'
+                      : editSubTab
+                }
+                onSubTab={(next) => {
+                  setEditSubTab(next)
+                  setRailTab(next === 'frame' ? 'Frame' : next === 'clips' ? 'Clips' : 'Trim')
+                }}
+              />
             )}
 
             {railTab === 'Captions' && (
@@ -1113,25 +1428,22 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
                 file={m.getFile}
                 work={m.work}
                 initialTab={captionsInitialTab}
+                videoRef={video}
+                onPreview={setStagePreview}
               />
             )}
 
-            {railTab === 'Clips' && (
-              <>
-                <div className="panel-head">
-                  <h2>Clips</h2>
-                </div>
-                <SavedClips c={c} preview={previewRange} />
-              </>
+            {railTab === 'Social' && <SocialPanel c={c} />}
+
+            {railTab === 'Visuals' && (
+              <VisualsPanel c={c} videoRef={video} onPreview={setStagePreview} />
             )}
-
-            {railTab === 'Frame' && <Frame projects={m.projects} c={c} />}
-
-            {railTab === 'Visuals' && <VisualsPanel c={c} />}
 
             {railTab === 'Color' && (
               <ColorStudioPanel
                 c={c}
+                videoRef={video}
+                onPreview={setStagePreview}
                 splitCompare={splitCompare}
                 onToggleSplitCompare={(next) =>
                   setSplitCompare((prev) => (typeof next === 'boolean' ? next : !prev))
@@ -1140,7 +1452,31 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             )}
 
             {railTab === 'Audio' && (
-              <AudioPanel c={c} file={m.getFile} work={m.work} extract={() => showExport('M4A')} />
+              <>
+                <div className="panel-head">
+                  <h2>Audio</h2>
+                  {asset.info.audio && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+                      onClick={() => showExport('M4A')}
+                    >
+                      Export M4A
+                    </button>
+                  )}
+                </div>
+                <AudioHubPanel
+                  playhead={t}
+                  hasVideoAudio={asset.info.audio}
+                  videoMuted={e.muted}
+                  initialTab={audioHubInitialTab}
+                  onDetachVideoAudio={handleDetachVideoAudio}
+                  onPersistAudio={persistAudio}
+                  onApplyLinkedVideoCuts={handleApplyLinkedVideoCuts}
+                  toast={toast}
+                />
+              </>
             )}
 
             {railTab === 'Director' && (
@@ -1148,7 +1484,10 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
                 c={c}
                 file={m.getFile}
                 work={m.work}
-                onDone={() => setRailTab('Clips')}
+                onDone={() => {
+                  setEditSubTab('clips')
+                  setRailTab('Clips')
+                }}
                 onRunCommand={runDirectorCommand}
               />
             )}
@@ -1182,11 +1521,35 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             speed={+speed}
             stageZoom={stageZoom}
             onToggleZoom={() => setStageZoom((z) => (z === 'fit' ? '100' : 'fit'))}
-            onQuickAspect={(ratio) => m.patch({ frame: { ...e.frame, ratio } })}
+            onQuickAspect={(ratio) =>
+              m.patch({ frame: { ...e.frame, ratio: ratio === 'Source' ? 'Original' : ratio } })
+            }
             onFullscreen={toggleFullscreen}
             alphaPreview={alphaPreview}
             splitCompare={splitCompare}
             setSplitCompare={setSplitCompare}
+            previewOverride={stagePreview}
+            onSelectSocialOverlay={(clipId) => {
+              socialOverlayStore.openInspectorFor(clipId, false)
+              setRailTab('Social')
+              updateDrawerOpen(true)
+            }}
+          />
+
+          <PlayerTransportBar
+            currentTime={t}
+            duration={asset.info.duration}
+            playing={playing}
+            speed={speed}
+            muted={e.muted}
+            hasAudio={asset.info.audio}
+            masterVolume={masterVolume}
+            onTogglePlay={toggle}
+            onStepFrame={(dir) => step(dir)}
+            onCycleSpeed={cycleSpeed}
+            onToggleMute={() => m.patch({ muted: !e.muted })}
+            onChangeMasterVolume={handleChangeMasterVolume}
+            onFullscreen={toggleFullscreen}
           />
 
           <div
@@ -1207,17 +1570,33 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
             height={effectiveTimelineHeight}
             collapsed={timelineCollapsed}
             dragging={draggingH}
-            playing={playing}
-            toggle={toggle}
-            speed={speed}
-            onCycleSpeed={cycleSpeed}
-            onFullscreen={toggleFullscreen}
             undo={() => m.history(true)}
             redo={() => m.history(false)}
             canUndo={m.canUndo}
             canRedo={m.canRedo}
             split={() => save(true)}
             mark={mark}
+            onDeleteSelected={handleDeleteSelected}
+            onDuplicateSelected={handleDuplicateSelected}
+            onOpenVoiceoverRecord={handleOpenVoiceoverRecord}
+            onAddAudioTrack={handleAddAudioTrack}
+            onSelectSocialOverlay={(clipId) => {
+              socialOverlayStore.openInspectorFor(clipId, false)
+              setRailTab('Social')
+              updateDrawerOpen(true)
+            }}
+            onSelectAudioClip={(clipId) => {
+              audioEngineStore.setSelectedClipId(clipId)
+              setRailTab('Audio')
+              updateDrawerOpen(true)
+            }}
+            onOpenCaptions={() => {
+              setRailTab('Captions')
+              updateDrawerOpen(true)
+            }}
+            onPersistAudio={persistAudio}
+            onDetachVideoAudio={() => void handleDetachVideoAudio()}
+            onDropAudioFiles={(dropped, dropSec) => void handleDropAudioFiles(dropped, dropSec)}
           />
         </div>
       </div>

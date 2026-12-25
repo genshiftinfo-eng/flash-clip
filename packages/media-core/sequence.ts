@@ -14,7 +14,14 @@ import {
   type Target,
 } from 'mediabunny'
 import { clamp, dimensions, place, type Render } from '../shared/model'
-import { overlay } from '../caption-engine'
+import {
+  SubjectSegmenterEngine,
+  evaluateDepthCaptionState,
+  isDepthModeActive,
+  overlay,
+  renderOccludedCaptionFrameAsync,
+} from '../caption-engine'
+import { hydrateSocialOverlayClips, renderSocialOverlaysFrame } from '../social-overlays'
 import type { OverlayVideo } from './layer'
 import type { Progress } from './client'
 
@@ -41,6 +48,15 @@ export async function sequence(
   const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d', { alpha: isAlpha })!
   const overlayOnly = isAlpha && Boolean(c.alphaOverlayOnly)
+  const socialClips = e.socialOverlays?.length ? await hydrateSocialOverlayClips(e.socialOverlays) : []
+  let segmenter: SubjectSegmenterEngine | null = null
+  let bgSnapshotCanvas: OffscreenCanvas | null = null
+  let bgSnapshotCtx: OffscreenCanvasRenderingContext2D | null = null
+  if (!overlayOnly && isDepthModeActive(e)) {
+    segmenter = new SubjectSegmenterEngine()
+    bgSnapshotCanvas = new OffscreenCanvas(w, h)
+    bgSnapshotCtx = bgSnapshotCanvas.getContext('2d')
+  }
   const video = new CanvasSource(canvas, {
     codec: isAlpha ? 'vp9' : c.codec || (webm ? 'vp9' : 'avc'),
     bitrate: c.bitrateMbps
@@ -86,7 +102,32 @@ export async function sequence(
               s.draw(ctx, x, y, dw, dh)
             }
             await layer?.draw(ctx, t)
-            overlay(ctx, edit, t)
+            if (
+              segmenter &&
+              bgSnapshotCanvas &&
+              bgSnapshotCtx &&
+              !overlayOnly &&
+              evaluateDepthCaptionState(edit, t).renderBehindSubject
+            ) {
+              bgSnapshotCtx.clearRect(0, 0, w, h)
+              bgSnapshotCtx.drawImage(ctx.canvas, 0, 0)
+              await renderOccludedCaptionFrameAsync({
+                ctx,
+                videoSource: bgSnapshotCanvas,
+                placement: { x: 0, y: 0, dw: w, dh: h },
+                edit,
+                timeSec: t,
+                segmenter,
+                cacheNamespace: c.asset.id || 'sequence',
+                skipBackgroundPass: true,
+                paintForegroundCaption: overlay,
+              })
+            } else {
+              overlay(ctx, edit, t)
+            }
+            if (socialClips.length) {
+              renderSocialOverlaysFrame(ctx, socialClips, t)
+            }
             await video.add(offset + t - start, duration, { keyFrame: frames === 0 })
             if (frames++ % 5 === 0)
               report('Joining clip ' + (i + 1) + ' of ' + e.clips.length, (offset + t - start) / total)
@@ -134,5 +175,7 @@ export async function sequence(
   } catch (e) {
     await output.cancel().catch(() => {})
     throw e
+  } finally {
+    segmenter?.dispose()
   }
 }

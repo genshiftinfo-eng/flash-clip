@@ -38,6 +38,8 @@ import { motion, signature } from './motion'
 import { renderKineticPhrase } from './kinetic'
 import { getMotionPresetById } from './presetEngine'
 import { renderMotionCaption } from './motionRenderer'
+import { renderVocalEchoWord } from './vocalEcho'
+import { evaluateDepthCaptionState } from './subjectOcclusion'
 export {
   CAPTION_FONT_FACES,
   loadAllCaptionFonts,
@@ -64,8 +66,10 @@ export {
   LAYOUT_ENGINE_LABELS,
   ACTIVE_SHADER_LABELS,
   SURFACE_MATERIAL_LABELS,
+  OCCLUSION_MODE_LABELS,
   buildCuratedPresetCatalog,
   getMotionPresetById,
+  resolveOcclusionMode,
   type LayoutEngineId,
   type ActiveWordShaderId,
   type SurfaceMaterialId,
@@ -80,6 +84,41 @@ export {
   harmonicSpringSlide,
   renderMotionCaption,
 } from './motionRenderer'
+export {
+  routeSpatial4CornerZones,
+  computeSwissBentoRows,
+  computeIgStoryGooeyModel,
+  traceMergedGooeyPolygon,
+  renderSpatial4Corner,
+  renderSwissBento,
+  renderIgStoryGooey,
+  type Spatial4CornerZoneMap,
+  type SwissBentoRowLayout,
+  type GooeyLineBox,
+  type IgStoryGooeyModel,
+} from './viralLayouts'
+export {
+  VOCAL_ECHO_TICK_SEC,
+  VOCAL_ECHO_SEQUENCE,
+  getVocalEchoFrameState,
+  renderVocalEchoWord,
+  type VocalEchoStyleStep,
+  type VocalEchoFrameState,
+  type VocalEchoRenderOptions,
+} from './vocalEcho'
+export {
+  SELFIE_SEGMENTER_MODEL_URL,
+  MEDIAPIPE_WASM_ROOT,
+  SubjectSegmenterEngine,
+  getSharedSubjectSegmenter,
+  isDepthModeActive,
+  evaluateDepthCaptionState,
+  renderDepthTypographyLayer,
+  renderOccludedCaptionFrame,
+  renderOccludedCaptionFrameAsync,
+  type DepthCaptionEvaluation,
+  type OccludedFrameParams,
+} from './subjectOcclusion'
 export {
   DEFAULT_KINETIC,
   KINETIC_PRESETS,
@@ -276,6 +315,15 @@ export function overlay(ctx: Context, e: Edit, t: number) {
   if (!e.captions) return
   const i = active(e.words, t)
   if (i < 0) return
+  const depthEval = evaluateDepthCaptionState(e, t)
+  if (depthEval.isVocalEchoActive && depthEval.activeWord) {
+    renderVocalEchoWord(ctx, depthEval.activeWord, t, {
+      userSize: e.size,
+      horizonYFraction: 0.34,
+      giantScale: 2.75,
+    })
+    return
+  }
   const motionPreset = getMotionPresetById(e.motionPresetId)
   if (motionPreset) {
     renderMotionCaption(ctx, e, t, motionPreset, i)

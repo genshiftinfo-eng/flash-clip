@@ -20,6 +20,7 @@ export type Work = (
   run: (abort: AbortSignal, progress: Progress) => Promise<void>,
 ) => Promise<void>
 import { exportJobs, recover, deleteExport, type ExportSettings } from '../../../packages/storage/jobs'
+import { hasMultiTrackAudioClips, renderMultiTrackMixdownWav } from './lib/audio/audio-exporter'
 export type { ExportSettings }
 export const extension = typeof chrome !== 'undefined' && !!chrome.runtime?.id
 
@@ -406,7 +407,16 @@ export function useMedia(toast: (s: string) => void) {
   function runExport(request: { project: Project; settings: ExportSettings } | { job: Job }) {
     return work('Preparing export', async (signal, progress) => {
       try {
-        toast(await exportJobs(request, sample.current, signal, progress))
+        toast(
+          await exportJobs(request, sample.current, signal, progress, async (file, config, jobProgress) => {
+            if (!hasMultiTrackAudioClips(config.edit)) return undefined
+            return renderMultiTrackMixdownWav({
+              sourceVideoBlob: file,
+              config,
+              onProgress: jobProgress,
+            })
+          }),
+        )
       } finally {
         await refresh()
       }

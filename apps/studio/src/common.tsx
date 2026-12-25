@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CaretDown, X } from '@phosphor-icons/react'
-import { time, parse, type Asset, type Edit, type Range } from '../../../packages/shared/model'
+import { time, parse, type Asset, type ColorGrade, type Edit, type MotionPresetOverrides, type Range, type VisualEffects } from '../../../packages/shared/model'
 import { QlipixLogo } from './components/QlipixLogo'
+
+export type StagePreviewOverride = {
+  label?: string
+  colorGrade?: ColorGrade
+  visuals?: Partial<VisualEffects>
+  transitionPreviewId?: string
+  motionPresetId?: string
+  motionPresetOverrides?: MotionPresetOverrides
+} | null
 
 export type Tool =
   | 'Downloads'
   | 'Media'
   | 'Trim'
   | 'Captions'
+  | 'Social'
   | 'AI Clips'
   | 'Clips'
   | 'Frame'
@@ -21,6 +31,7 @@ export type RailTool =
   | 'Media'
   | 'Trim'
   | 'Captions'
+  | 'Social'
   | 'Clips'
   | 'Frame'
   | 'Visuals'

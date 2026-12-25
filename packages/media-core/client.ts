@@ -43,8 +43,14 @@ export function task<T>(body: object, signal?: AbortSignal, progress?: Progress,
 }
 export const inspect = (file: Blob, signal?: AbortSignal, progress?: Progress) =>
   task<Info>({ op: 'inspect', file }, signal, progress)
-export const render = (file: Blob, config: Render, id: string, signal?: AbortSignal, progress?: Progress) =>
-  task<Blob>({ op: 'render', file, config, id }, signal, progress)
+export const render = (
+  file: Blob,
+  config: Render,
+  id: string,
+  signal?: AbortSignal,
+  progress?: Progress,
+  mixdownAudio?: Blob,
+) => task<Blob>({ op: 'render', file, config, id, mixdownAudio }, signal, progress)
 export async function importUrl(
   raw: string,
   id: string,

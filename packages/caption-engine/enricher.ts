@@ -1,25 +1,31 @@
 import type { Range, Word } from '../shared/model'
 
 export type VisualTier = 1 | 2 | 3
+export type WordWeightTier = VisualTier
 
 export type RawWordInput =
-  | { word: string; start: number; end: number }
-  | { text: string; start: number; end: number }
+  | { word: string; start: number; end: number; behindSubject?: boolean }
+  | { text: string; start: number; end: number; behindSubject?: boolean }
+export type RawTimestampWord = RawWordInput
 
 export type EnrichedWord = {
   index: number
   word: string
   text: string
+  cleanText: string
   start: number
   end: number
   duration: number
   tier: VisualTier
+  scale: number
   scaleMultiplier: number
   opacity: number
+  weight: number
   fontWeight: number
   useContrastFont: boolean
   useAccentColor: boolean
   isVocalStretch: boolean
+  behindSubject: boolean
   isStopWord: boolean
   precedesPause: boolean
   phraseIndex: number
@@ -86,7 +92,7 @@ export const ORPHAN_GUARD_WORDS: ReadonlySet<string> = new Set([
 const PAUSE_SPLIT_SEC = 0.24
 const HERO_PAUSE_SEC = 0.3
 const VOCAL_STRETCH_ABS_SEC = 0.52
-const VOCAL_STRETCH_MEDIAN_MULT = 1.75
+const VOCAL_STRETCH_MEDIAN_MULT = 1.8
 
 const STRONG_PUNCT_RE = /[.!?؟۔。।][”’"')\]]*$/u
 const SOFT_PUNCT_RE = /[,;:—–][”’"')\]]*$/u
@@ -131,7 +137,14 @@ export function enrichTranscript(
     const text = rawTextOf(w).trim()
     const start = Number.isFinite(w.start) ? w.start : 0
     const end = Number.isFinite(w.end) && w.end >= start ? w.end : start + 0.05
-    return { index, text, start, end, duration: Math.max(0.001, end - start) }
+    return {
+      index,
+      text,
+      start,
+      end,
+      duration: Math.max(0.001, end - start),
+      behindSubject: Boolean(w.behindSubject),
+    }
   })
 
   const medianWordDuration = computeMedian(normalized.map((w) => w.duration))
@@ -274,16 +287,20 @@ export function enrichTranscript(
         index: idx,
         word: w.text,
         text: w.text,
+        cleanText: lower,
         start: w.start,
         end: w.end,
         duration: w.duration,
         tier,
+        scale: scaleMultiplier,
         scaleMultiplier,
         opacity,
+        weight: fontWeight,
         fontWeight,
         useContrastFont: tier === 3,
         useAccentColor: tier === 3,
         isVocalStretch,
+        behindSubject: w.behindSubject,
         isStopWord,
         precedesPause,
         phraseIndex: pIdx,

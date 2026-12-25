@@ -2,7 +2,17 @@ import { LayerPreview } from './Layer'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ArrowsLeftRight, Columns } from '@phosphor-icons/react'
 import { clamp, dimensions, place } from '../../../packages/shared/model'
-import { active, loadAllCaptionFonts, overlay } from '../../../packages/caption-engine'
+import {
+  active,
+  evaluateDepthCaptionState,
+  getMotionPresetById,
+  getSharedSubjectSegmenter,
+  isDepthModeActive,
+  loadAllCaptionFonts,
+  overlay,
+  renderOccludedCaptionFrame,
+} from '../../../packages/caption-engine'
+import { SocialStageOverlay } from './SocialStageOverlay'
 import { loadStoredCustomFont } from '../../../packages/caption-engine/customFonts'
 import { read } from '../../../packages/storage'
 import { WebGL2Compositor } from '../../../packages/media-core/compositor'
@@ -15,6 +25,7 @@ import {
 } from '../../../packages/media-core/colorStudio'
 import { evaluateKeyframes } from '../../../packages/media-core/sceneTools'
 import {
+  DEFAULT_VISUAL_EFFECTS,
   MOTION_TEMPLATES_30,
   OVERLAYS_24,
   SVG_STICKERS_60,
@@ -22,7 +33,7 @@ import {
   getFilterCss,
   getMaskClipPath,
 } from '../../../packages/media-core/visualEffects'
-import type { Controls } from './common'
+import type { Controls, StagePreviewOverride } from './common'
 
 type VideoWithRVFC = HTMLVideoElement & {
   requestVideoFrameCallback?: (cb: (now: number, meta: unknown) => void) => number
@@ -39,11 +50,13 @@ type Props = Controls & {
   speed: number
   stageZoom: 'fit' | '100'
   onToggleZoom: () => void
-  onQuickAspect: (ratio: '16:9' | '9:16') => void
+  onQuickAspect: (ratio: '16:9' | '9:16' | '1:1' | 'Source') => void
   onFullscreen: () => void
   alphaPreview?: boolean
   splitCompare?: boolean
   setSplitCompare?: (b: boolean) => void
+  previewOverride?: StagePreviewOverride
+  onSelectSocialOverlay?: (clipId: string) => void
 }
 
 export function Viewer({
@@ -65,24 +78,41 @@ export function Viewer({
   alphaPreview = false,
   splitCompare = false,
   setSplitCompare,
+  previewOverride = null,
+  onSelectSocialOverlay,
   toast,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null),
     glCanvas = useRef<HTMLCanvasElement>(null),
     fallback2dCanvas = useRef<HTMLCanvasElement>(null),
+    stageBoxRef = useRef<HTMLDivElement>(null),
     compositorRef = useRef<WebGL2Compositor | null>(null)
   const [loaded, ready] = useState(false),
     [glActive, setGlActive] = useState(false),
     [glPainted, setGlPainted] = useState(false),
     [wipePos, setWipePos] = useState(0.5),
     [lutVersion, setLutVersion] = useState(0),
-    [resizeTick, setResizeTick] = useState(0)
+    [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 }),
+    [hoverTransProgress, setHoverTransProgress] = useState(1),
+    [segmenterReady, setSegmenterReady] = useState(false)
+
   const { info } = asset
   const { w, h } = dimensions(info, e.frame),
     { x, y, dw, dh } = place(info, e.frame, t, w, h)
   const rampSpeed = speedAtSourceTime(e.speedRamp, e.range, t)
   const motionBlur = computeShutterBlur(e.speedRamp, rampSpeed)
-  const gradeActive = isColorGradeActive(e.colorGrade)
+
+  // Merge ephemeral zero-click hover preview without mutating committed project state
+  const effectiveColorGrade = previewOverride?.colorGrade ?? e.colorGrade
+  const effectiveVisuals = useMemo(() => {
+    if (!previewOverride?.visuals) return e.visuals
+    return {
+      ...(e.visuals ?? DEFAULT_VISUAL_EFFECTS),
+      ...previewOverride.visuals,
+    }
+  }, [e.visuals, previewOverride?.visuals])
+
+  const gradeActive = isColorGradeActive(effectiveColorGrade)
   const showWipe = Boolean(splitCompare && gradeActive && !alphaPreview)
   const duckEnvelope = useMemo(
     () =>
@@ -106,7 +136,7 @@ export function Viewer({
     baseSpeed: speed,
     duckEnvelope,
     duration: info.duration,
-    colorGrade: e.colorGrade,
+    colorGrade: effectiveColorGrade,
     splitWipe: showWipe ? wipePos : -1,
     timeSec: t,
   })
@@ -124,10 +154,29 @@ export function Viewer({
     baseSpeed: speed,
     duckEnvelope,
     duration: info.duration,
-    colorGrade: e.colorGrade,
+    colorGrade: effectiveColorGrade,
     splitWipe: showWipe ? wipePos : -1,
     timeSec: t,
   }
+
+  // Live animated transition preview on the main stage when hovering a Transition card
+  useEffect(() => {
+    const transId = previewOverride?.transitionPreviewId
+    if (!transId || transId === 'none') {
+      setHoverTransProgress(1)
+      return
+    }
+    let raf = 0
+    const startAt = performance.now()
+    const tick = (now: number) => {
+      const cycle = ((now - startAt) % 1400) / 1400
+      const p = Math.min(1, cycle / 0.75)
+      setHoverTransProgress(p)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [previewOverride?.transitionPreviewId])
 
   useEffect(() => {
     const v = video.current
@@ -192,9 +241,10 @@ export function Viewer({
   useEffect(() => {
     const comp = compositorRef.current
     if (!comp || !glActive) return
-    const g = e.colorGrade
+    const g = effectiveColorGrade
     if (!g?.enabled) {
       comp.setLut3D(null, '')
+      setLutVersion((v) => v + 1)
       return
     }
     let canceled = false
@@ -216,7 +266,13 @@ export function Viewer({
     return () => {
       canceled = true
     }
-  }, [glActive, e.colorGrade?.enabled, e.colorGrade?.preset, e.colorGrade?.customLutId, e.colorGrade?.customLutName])
+  }, [
+    glActive,
+    effectiveColorGrade?.enabled,
+    effectiveColorGrade?.preset,
+    effectiveColorGrade?.customLutId,
+    effectiveColorGrade?.customLutName,
+  ])
 
   useEffect(() => {
     const comp = compositorRef.current
@@ -335,46 +391,158 @@ export function Viewer({
     dh,
     alphaPreview,
     motionBlur,
-    e.colorGrade,
-    e.visuals,
+    effectiveColorGrade,
+    effectiveVisuals,
     e.transform,
     showWipe,
     wipePos,
     lutVersion,
-    resizeTick,
+    stageBox.w,
+    stageBox.h,
     url,
     video,
   ])
 
+  // Dynamic ResizeObserver measuring the exact padded inner stage bounds
   useEffect(() => {
-    const el = stageRef.current
+    const el = stageBoxRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     let raf = 0
-    const bump = () => {
+    const measure = () => {
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
-        if (!stageRef.current) return
-        setResizeTick((n) => (n + 1) & 1023)
+        const target = stageBoxRef.current
+        if (!target) return
+        const cs = getComputedStyle(target)
+        const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+        const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+        const innerW = Math.max(0, Math.floor(target.clientWidth - padX))
+        const innerH = Math.max(0, Math.floor(target.clientHeight - padY))
+        setStageBox((prev) => (prev.w === innerW && prev.h === innerH ? prev : { w: innerW, h: innerH }))
       })
     }
-    const ro = new ResizeObserver(bump)
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    bump()
+    measure()
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
-  }, [stageRef])
+  }, [])
+
+  const depthModeNeeded = useMemo(() => {
+    if (isDepthModeActive(e)) return true
+    if (previewOverride?.motionPresetId) {
+      return isDepthModeActive({
+        ...e,
+        captions: true,
+        motionPresetId: previewOverride.motionPresetId,
+        motionPresetOverrides: previewOverride.motionPresetOverrides,
+      })
+    }
+    return false
+  }, [e, previewOverride?.motionPresetId, previewOverride?.motionPresetOverrides])
+
+  // Lazily initialize MediaPipe ImageSegmenter (GPU delegate) only when a depth preset or behind-subject word is active
+  useEffect(() => {
+    if (!depthModeNeeded) return
+    const seg = getSharedSubjectSegmenter()
+    if (seg.isReady) {
+      setSegmenterReady(true)
+      return
+    }
+    let canceled = false
+    void seg.ensureReady('/runtime/mediapipe').then((ok) => {
+      if (!canceled && ok) setSegmenterReady(true)
+    })
+    return () => {
+      canceled = true
+    }
+  }, [depthModeNeeded])
 
   useEffect(() => {
     const c = canvas.current!,
       ctx = c.getContext('2d')!
+
+    const buildCaptionEdit = () => {
+      if (!previewOverride?.motionPresetId) return { edit: e, sampleT: t }
+      const hasActive = e.words.length > 0 && active(e.words, t) >= 0
+      if (hasActive) {
+        return {
+          edit: {
+            ...e,
+            captions: true,
+            motionPresetId: previewOverride.motionPresetId,
+            motionPresetOverrides: previewOverride.motionPresetOverrides,
+            kinetic: undefined,
+          },
+          sampleT: t,
+        }
+      }
+      const baseT = Math.max(0, t - 0.64)
+      const previewWords = [
+        { text: 'Build', start: baseT, end: baseT + 0.32 },
+        { text: 'the', start: baseT + 0.32, end: baseT + 0.48 },
+        { text: 'FUTURE', start: baseT + 0.48, end: baseT + 1.18 },
+        { text: 'for', start: baseT + 1.18, end: baseT + 1.34 },
+        { text: '$10M', start: baseT + 1.34, end: baseT + 1.92 },
+      ]
+      return {
+        edit: {
+          ...e,
+          captions: true,
+          words: previewWords,
+          range: { start: baseT, end: baseT + 2.0 },
+          motionPresetId: previewOverride.motionPresetId,
+          motionPresetOverrides: previewOverride.motionPresetOverrides,
+          kinetic: undefined,
+        },
+        sampleT: baseT + 0.64,
+      }
+    }
+
     const paint = () => {
       ctx.clearRect(0, 0, c.width, c.height)
-      overlay(ctx, e, t)
+      const { edit, sampleT } = buildCaptionEdit()
+      const basePreset = edit.captions && !edit.kinetic && edit.motionPresetId
+        ? getMotionPresetById(edit.motionPresetId)
+        : null
+      const activeLayout = edit.motionPresetOverrides?.layoutEngine ?? basePreset?.layoutEngine
+      const domIgGooeyActive =
+        activeLayout === 'ig-story-gooey' &&
+        e.words.length > 0 &&
+        !evaluateDepthCaptionState(edit, sampleT).renderBehindSubject
+      if (domIgGooeyActive) {
+        return
+      }
+      const depthEval = evaluateDepthCaptionState(edit, sampleT)
+      if (depthEval.renderBehindSubject && !alphaPreview) {
+        const v = video.current
+        const useGlSource = Boolean(glActive && glPainted && glCanvas.current)
+        const source = useGlSource
+          ? glCanvas.current
+          : v && v.readyState >= 2 && v.videoWidth > 0
+            ? v
+            : null
+        if (source) {
+          renderOccludedCaptionFrame({
+            ctx,
+            videoSource: source,
+            placement: useGlSource ? { x: 0, y: 0, dw: w, dh: h } : { x, y, dw, dh },
+            edit,
+            timeSec: sampleT,
+            segmenter: getSharedSubjectSegmenter(),
+            cacheNamespace: `${asset.id}:${useGlSource ? 'gl' : 'raw'}`,
+            skipBackgroundPass: true,
+            paintForegroundCaption: overlay,
+          })
+          return
+        }
+      }
+      overlay(ctx, edit, sampleT)
     }
     paint()
-    if (e.words.length || e.title) {
+    if (e.words.length || e.title || previewOverride?.motionPresetId) {
       let canceled = false
       const loaders: Promise<unknown>[] = [loadAllCaptionFonts(document.fonts, '/runtime/'), document.fonts.ready]
       if (e.kinetic?.customFontId && e.kinetic.customFontName) {
@@ -392,56 +560,143 @@ export function Viewer({
         canceled = true
       }
     }
-  }, [t, e])
+  }, [
+    t,
+    e,
+    previewOverride?.motionPresetId,
+    previewOverride?.motionPresetOverrides,
+    segmenterReady,
+    alphaPreview,
+    glActive,
+    glPainted,
+    w,
+    h,
+    x,
+    y,
+    dw,
+    dh,
+    asset.id,
+    video,
+  ])
 
-  const ratio = w / h
+  const ratio = w / Math.max(1, h)
+  const fittedSize = useMemo(() => {
+    if (stageZoom === '100') {
+      return { width: w, height: h }
+    }
+    if (stageBox.w > 16 && stageBox.h > 16) {
+      const fitW = Math.floor(Math.min(stageBox.w, stageBox.h * ratio))
+      const fitH = Math.floor(fitW / ratio)
+      return { width: Math.max(64, fitW), height: Math.max(64, fitH) }
+    }
+    return null
+  }, [stageZoom, stageBox.w, stageBox.h, ratio, w, h])
 
   return (
     <section className="viewer" ref={stageRef}>
-      <span className="stage-spec-hover" aria-hidden="true">
-        {w} × {h} · {+info.fps.toFixed(2)} fps
-      </span>
-      <div className="stage-micro-controls" aria-label="Stage view controls">
-        <button
-          type="button"
-          className={'stage-micro-btn' + (stageZoom === '100' ? ' on' : '')}
-          onClick={onToggleZoom}
-        >
-          {stageZoom === 'fit' ? 'Fit' : '100%'}
-        </button>
-        <button
-          type="button"
-          className={'stage-micro-btn' + (e.frame.ratio === '16:9' ? ' on' : '')}
-          onClick={() => onQuickAspect('16:9')}
-        >
-          16:9
-        </button>
-        <button
-          type="button"
-          className={'stage-micro-btn' + (e.frame.ratio === '9:16' ? ' on' : '')}
-          onClick={() => onQuickAspect('9:16')}
-        >
-          9:16
-        </button>
-        {setSplitCompare && gradeActive && (
+      <div className="stage-hud-bar" aria-label="Stage view controls">
+        <div className="stage-hud-group">
           <button
             type="button"
-            className={'stage-micro-btn' + (splitCompare ? ' on' : '')}
-            aria-pressed={splitCompare}
-            onClick={() => setSplitCompare(!splitCompare)}
+            className={'stage-hud-btn stage-hud-solo' + (stageZoom === '100' ? ' on' : '')}
+            onClick={onToggleZoom}
+            title="Toggle Fit / 100% zoom"
           >
-            <Columns size={13} weight={splitCompare ? 'duotone' : 'regular'} />
-            Split
+            {stageZoom === 'fit' ? 'Fit' : '100%'}
           </button>
-        )}
+
+          <div className="stage-hud-seg" role="group" aria-label="Aspect ratio">
+            {(['Source', '16:9', '9:16', '1:1'] as const).map((aspect) => {
+              const activeAspect =
+                aspect === 'Source'
+                  ? e.frame.ratio === 'Source' || e.frame.ratio === 'Original'
+                  : e.frame.ratio === aspect
+              return (
+                <button
+                  key={aspect}
+                  type="button"
+                  className={'stage-hud-btn' + (activeAspect ? ' on' : '')}
+                  aria-pressed={activeAspect}
+                  onClick={() => onQuickAspect(aspect)}
+                >
+                  {aspect}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="stage-hud-seg" role="group" aria-label="Platform safe zone guides">
+            {(
+              [
+                { id: 'none', label: 'Safe Off' },
+                { id: 'tiktok', label: 'TikTok' },
+                { id: 'reels', label: 'Reels' },
+                { id: 'shorts', label: 'Shorts' },
+              ] as const
+            ).map((sz) => {
+              const activeSz = (e.safeZone ?? 'none') === sz.id
+              return (
+                <button
+                  key={sz.id}
+                  type="button"
+                  className={'stage-hud-btn' + (activeSz ? ' on' : '')}
+                  aria-pressed={activeSz}
+                  onClick={() => set({ safeZone: sz.id })}
+                  title={`Toggle ${sz.label} safe zone guide`}
+                >
+                  {sz.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {setSplitCompare && gradeActive && (
+            <button
+              type="button"
+              className={'stage-hud-btn stage-hud-solo' + (splitCompare ? ' on' : '')}
+              aria-pressed={splitCompare}
+              onClick={() => setSplitCompare(!splitCompare)}
+            >
+              <Columns size={13} weight={splitCompare ? 'duotone' : 'regular'} />
+              Split
+            </button>
+          )}
+        </div>
+
+        <div className="stage-hud-spec tabular">
+          {previewOverride?.label && (
+            <>
+              <span className="stage-preview-readout">Preview · {previewOverride.label}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          <span>
+            {w} × {h}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{+info.fps.toFixed(2)} fps</span>
+        </div>
       </div>
 
-      <div className={'stage' + (stageZoom === '100' ? ' zoom-100' : '')}>
+      <div ref={stageBoxRef} className={'stage' + (stageZoom === '100' ? ' zoom-100' : '')}>
         {(() => {
           const kf = evaluateKeyframes(e.keyframes, t)
           const tr = e.transform
-          const vis = e.visuals
-          const trans = evaluateTransitionStyle(vis, t, e.range.start, e.range.end)
+          const vis = effectiveVisuals
+          const hoverTransId = previewOverride?.transitionPreviewId
+          const trans =
+            hoverTransId && hoverTransId !== 'none'
+              ? evaluateTransitionStyle(
+                  {
+                    ...(vis ?? DEFAULT_VISUAL_EFFECTS),
+                    transitionIn: hoverTransId,
+                    transitionDuration: 1,
+                  },
+                  hoverTransProgress,
+                  0,
+                  5,
+                )
+              : evaluateTransitionStyle(vis, t, e.range.start, e.range.end)
           const filterParts = [
             getFilterCss(vis?.filterId ?? 'none', vis?.filterStrength ?? 0.75, vis?.skinSmooth ?? 0),
             trans.filter,
@@ -473,14 +728,20 @@ export function Viewer({
               : null
           const activeStickers = (vis?.stickers ?? []).filter((s) => t >= s.start && t <= s.end)
 
+          const screenStyle = fittedSize
+            ? {
+                width: `${fittedSize.width}px`,
+                height: `${fittedSize.height}px`,
+              }
+            : {
+                aspectRatio: String(ratio),
+                width: 'min(100cqw, ' + ratio * 100 + 'cqh)',
+              }
+
           return (
             <div
               className={'screen' + (alphaPreview || vis?.bgRemoval || vis?.chromaKey.enabled ? ' alpha-stage' : '')}
-              style={
-                stageZoom === '100'
-                  ? { aspectRatio: String(ratio), width: w + 'px', maxHeight: 'none' }
-                  : { aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }
-              }
+              style={screenStyle}
               onClick={toggle}
               onDoubleClick={onFullscreen}
             >
@@ -570,6 +831,17 @@ export function Viewer({
                     : undefined
                 }
               />
+              <SocialStageOverlay
+                e={e}
+                t={t}
+                w={w}
+                h={h}
+                safeZone={e.safeZone ?? 'none'}
+                previewPresetId={previewOverride?.motionPresetId}
+                previewPresetOverrides={previewOverride?.motionPresetOverrides}
+                onCommitClips={(clips) => set({ socialOverlays: clips })}
+                onSelectClip={(clipId) => onSelectSocialOverlay?.(clipId)}
+              />
               {activeStickers.map((stk) => {
                 const def = SVG_STICKERS_60.find((s) => s.id === stk.stickerId)
                 if (!def) return null
@@ -604,65 +876,65 @@ export function Viewer({
                 </div>
               )}
               {showWipe && (
-            <div
-              className="wipe-overlay"
-              onClick={(ev) => ev.stopPropagation()}
-              onDoubleClick={(ev) => ev.stopPropagation()}
-            >
-              <span className="wipe-tag left">Before</span>
-              <span className="wipe-tag right">After</span>
-              <div
-                className="wipe-handle"
-                role="slider"
-                tabIndex={0}
-                aria-label="Before and after split comparison position"
-                aria-valuemin={5}
-                aria-valuemax={95}
-                aria-valuenow={Math.round(wipePos * 100)}
-                style={{ left: wipePos * 100 + '%' }}
-                onPointerDown={(ev) => {
-                  ev.stopPropagation()
-                  ev.preventDefault()
-                  ev.currentTarget.setPointerCapture(ev.pointerId)
-                }}
-                onPointerMove={(ev) => {
-                  if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return
-                  const box = ev.currentTarget.parentElement!.getBoundingClientRect()
-                  setWipePos(clamp((ev.clientX - box.left) / Math.max(1, box.width), 0.05, 0.95))
-                }}
-                onKeyDown={(ev) => {
-                  if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+                <div
+                  className="wipe-overlay"
+                  onClick={(ev) => ev.stopPropagation()}
+                  onDoubleClick={(ev) => ev.stopPropagation()}
+                >
+                  <span className="wipe-tag left">Before</span>
+                  <span className="wipe-tag right">After</span>
+                  <div
+                    className="wipe-handle"
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Before and after split comparison position"
+                    aria-valuemin={5}
+                    aria-valuemax={95}
+                    aria-valuenow={Math.round(wipePos * 100)}
+                    style={{ left: wipePos * 100 + '%' }}
+                    onPointerDown={(ev) => {
+                      ev.stopPropagation()
+                      ev.preventDefault()
+                      ev.currentTarget.setPointerCapture(ev.pointerId)
+                    }}
+                    onPointerMove={(ev) => {
+                      if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return
+                      const box = ev.currentTarget.parentElement!.getBoundingClientRect()
+                      setWipePos(clamp((ev.clientX - box.left) / Math.max(1, box.width), 0.05, 0.95))
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+                        ev.preventDefault()
+                        ev.stopPropagation()
+                        setWipePos((p) => clamp(p + (ev.key === 'ArrowLeft' ? -0.04 : 0.04), 0.05, 0.95))
+                      }
+                    }}
+                  >
+                    <span className="wipe-knob">
+                      <ArrowsLeftRight size={14} weight="regular" />
+                    </span>
+                  </div>
+                </div>
+              )}
+              {moveCaptions && e.captions && active(e.words, t) >= 0 && (
+                <div
+                  className="caption-drag"
+                  title="Drag to position captions"
+                  style={{ top: e.position + '%' }}
+                  onDoubleClick={(ev) => ev.stopPropagation()}
+                  onClick={(ev) => ev.stopPropagation()}
+                  onPointerDown={(ev) => {
+                    ev.currentTarget.setPointerCapture(ev.pointerId)
                     ev.preventDefault()
-                    ev.stopPropagation()
-                    setWipePos((p) => clamp(p + (ev.key === 'ArrowLeft' ? -0.04 : 0.04), 0.05, 0.95))
-                  }
-                }}
-              >
-                <span className="wipe-knob">
-                  <ArrowsLeftRight size={14} weight="regular" />
-                </span>
-              </div>
+                  }}
+                  onPointerMove={(ev) => {
+                    if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return
+                    const box = ev.currentTarget.parentElement!.getBoundingClientRect()
+                    set({ position: clamp(Math.round(((ev.clientY - box.top) * 100) / box.height), 5, 95) }, true)
+                  }}
+                />
+              )}
             </div>
-          )}
-          {moveCaptions && e.captions && active(e.words, t) >= 0 && (
-            <div
-              className="caption-drag"
-              title="Drag to position captions"
-              style={{ top: e.position + '%' }}
-              onDoubleClick={(ev) => ev.stopPropagation()}
-              onClick={(ev) => ev.stopPropagation()}
-              onPointerDown={(ev) => {
-                ev.currentTarget.setPointerCapture(ev.pointerId)
-                ev.preventDefault()
-              }}
-              onPointerMove={(ev) => {
-                if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return
-                const box = ev.currentTarget.parentElement!.getBoundingClientRect()
-                set({ position: clamp(Math.round(((ev.clientY - box.top) * 100) / box.height), 5, 95) }, true)
-              }}
-              />
-            )}
-          </div>
           )
         })()}
       </div>

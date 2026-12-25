@@ -1,12 +1,13 @@
 import { StyleGallery } from './StyleGallery'
 import { KineticPanel } from './KineticPanel'
 import { localHighlights } from '../../../packages/ai/local'
-import { useState, useRef } from 'react'
+import { useMemo, useState, useRef, type RefObject } from 'react'
 import { CaretRight, Check, Lightning, Plus, Trash, UploadSimple, Waveform } from '@phosphor-icons/react'
 import {
   active,
   asSubtitle,
   exportSubtitlesUniversal,
+  getCachedEnrichedTranscript,
   parseSubtitlesUniversal,
   phrase,
   subtitles,
@@ -24,9 +25,9 @@ import {
   transcribe,
   type Provider,
 } from '../../../packages/ai/providers'
-import { basename, clamp, type Word } from '../../../packages/shared/model'
+import { basename, clamp, time, type Word } from '../../../packages/shared/model'
 import { download } from '../../../packages/storage'
-import { Clock, Icon, Select, type Controls } from './common'
+import { Clock, Icon, Select, type Controls, type StagePreviewOverride } from './common'
 import type { Work } from './useMedia'
 
 function ProviderFields({
@@ -121,9 +122,11 @@ type Props = {
   file: () => Promise<Blob>
   initialTab?: string
   onDone?: () => void
+  videoRef?: RefObject<HTMLVideoElement | null>
+  onPreview?: (preview: StagePreviewOverride) => void
 }
 
-export function Captions({ c, work, file, initialTab }: Props) {
+export function Captions({ c, work, file, initialTab, videoRef, onPreview }: Props) {
   const { e, set, t, asset, seek } = c
   const [tab, choose] = useState(
       initialTab ||
@@ -141,6 +144,19 @@ export function Captions({ c, work, file, initialTab }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const words = e.words
 
+  const enriched = useMemo(
+    () => getCachedEnrichedTranscript(words, clamp(e.phraseLength ?? 4, 2, 5), e.range),
+    [words, e.phraseLength, e.range],
+  )
+  const heroWordCount = useMemo(
+    () => enriched.words.filter((w) => w.tier === 3).length,
+    [enriched.words],
+  )
+  const stretchWordCount = useMemo(
+    () => enriched.words.filter((w) => w.isVocalStretch).length,
+    [enriched.words],
+  )
+
   const useWords = (nextWords: Word[]) => {
     if (!nextWords.length) return
     edit(-1)
@@ -148,6 +164,32 @@ export function Captions({ c, work, file, initialTab }: Props) {
     set({ words: nextWords, captions: true })
     choose('Words')
     seek(nextWords[0].start)
+  }
+
+  const seedSampleTranscript = () => {
+    const start = e.range.start
+    const span = Math.max(2.6, Math.min(6.4, e.range.end - start))
+    const scale = span / 4.2
+    const raw: [string, number, number][] = [
+      ['Build', 0.0, 0.36],
+      ['the', 0.36, 0.52],
+      ['FUTURE', 0.52, 1.24],
+      ['for', 1.24, 1.4],
+      ['$10M.', 1.4, 1.98],
+      ['Every', 2.34, 2.72],
+      ['single', 2.72, 3.06],
+      ['FRAME', 3.06, 3.68],
+      ['hits', 3.68, 3.94],
+      ['hard.', 3.94, 4.2],
+    ]
+    const seeded = raw
+      .map(([wText, s, en]) => ({
+        text: wText,
+        start: start + s * scale,
+        end: Math.min(e.range.end, start + en * scale),
+      }))
+      .filter((w) => w.end > w.start + 0.04)
+    useWords(seeded)
   }
 
   const replace = (word: Partial<Word>) => {
@@ -182,12 +224,13 @@ export function Captions({ c, work, file, initialTab }: Props) {
         </button>
       </div>
 
-      <div className="tabs">
-        {['Create', 'Words', 'Kinetic', 'Style'].map((x) => (
+      <div className="ed-subtabs" role="tablist" aria-label="Caption tools">
+        {['Create', 'Words', 'Style', 'Kinetic'].map((x) => (
           <button
             type="button"
-            aria-pressed={x === tab}
-            className={x === tab ? 'on' : ''}
+            role="tab"
+            aria-selected={x === tab}
+            className={'ed-subtab' + (x === tab ? ' on' : '')}
             key={x}
             onClick={() => choose(x)}
           >
@@ -301,28 +344,64 @@ export function Captions({ c, work, file, initialTab }: Props) {
 
       {tab === 'Words' &&
         (!words.length ? (
-          <div className="empty-state">No words</div>
+          <div className="panel-section">
+            <div className="empty-state">No timed words yet</div>
+            <button type="button" className="secondary wide" onClick={seedSampleTranscript}>
+              <Plus size={14} weight="regular" />
+              Load sample transcript
+            </button>
+          </div>
         ) : (
           <>
             <div className="panel-section">
-              <div className="transcript" dir="auto" lang={e.language === 'ur' ? 'ur' : undefined}>
-                {words.map((w, i) => (
-                  <button
-                    type="button"
-                    key={i}
-                    className={
-                      (activeIndex === i ? 'active ' : '') + (index === i || start === i ? 'marked' : '')
-                    }
-                    onClick={() => {
-                      if (start !== null) {
-                        c.select({ start: words[Math.min(start, i)].start, end: words[Math.max(start, i)].end })
-                        from(null)
-                      } else seek(w.start)
-                      edit(i)
-                    }}
-                  >
-                    {w.text}
-                  </button>
+              <div className="enrich-summary-line">
+                <span>
+                  {enriched.phrases.length} beats · {heroWordCount} hero · {stretchWordCount} stretched
+                </span>
+                <span>{words.length} words</span>
+              </div>
+              <div className="enrich-phrase-list" dir="auto" lang={e.language === 'ur' ? 'ur' : undefined}>
+                {enriched.phrases.map((beat) => (
+                  <div className="enrich-phrase-beat" key={beat.index}>
+                    <div className="enrich-beat-head">
+                      <span>Beat {beat.index + 1}</span>
+                      <span>{time(beat.start)}</span>
+                    </div>
+                    <div className="enrich-beat-words">
+                      {beat.words.map((ew) => {
+                        const i = ew.index
+                        const cls = [
+                          `tier-${ew.tier}`,
+                          ew.isVocalStretch ? 'is-stretch' : '',
+                          ew.behindSubject ? 'is-behind' : '',
+                          activeIndex === i ? 'active' : '',
+                          index === i || start === i ? 'marked' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                        return (
+                          <button
+                            type="button"
+                            key={i}
+                            className={cls}
+                            title={`Tier ${ew.tier} · ${ew.scale}x${ew.isVocalStretch ? ' · Vocal stretch' : ''}${ew.behindSubject ? ' · Behind subject' : ''}`}
+                            onClick={() => {
+                              if (start !== null) {
+                                c.select({
+                                  start: words[Math.min(start, i)].start,
+                                  end: words[Math.max(start, i)].end,
+                                })
+                                from(null)
+                              } else seek(ew.start)
+                              edit(i)
+                            }}
+                          >
+                            {ew.text}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
                 ))}
               </div>
               {words[index] && (
@@ -383,6 +462,14 @@ export function Captions({ c, work, file, initialTab }: Props) {
                       Cut from video
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className={'wide secondary behind-toggle-btn' + (words[index].behindSubject ? ' on' : '')}
+                    aria-pressed={Boolean(words[index].behindSubject)}
+                    onClick={() => replace({ behindSubject: !words[index].behindSubject })}
+                  >
+                    {words[index].behindSubject ? 'Behind Subject · On (110ms Echo)' : 'Place Behind Subject'}
+                  </button>
                 </>
               )}
             </div>
@@ -550,7 +637,7 @@ export function Captions({ c, work, file, initialTab }: Props) {
         ))}
 
       {tab === 'Kinetic' && <KineticPanel c={c} />}
-      {tab === 'Style' && <StyleGallery c={c} />}
+      {tab === 'Style' && <StyleGallery c={c} videoRef={videoRef} onPreview={onPreview} />}
     </>
   )
 }

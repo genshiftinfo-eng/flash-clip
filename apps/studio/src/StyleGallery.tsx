@@ -1,24 +1,36 @@
-import { useRef, useState, useEffect, useMemo, memo } from 'react'
+import { useRef, useState, useEffect, useMemo, memo, type RefObject } from 'react'
 import { Check, Star, TextT, X } from '@phosphor-icons/react'
 import {
   ACTIVE_SHADER_LABELS,
   CURATED_ACCENT_SWATCHES,
   CURATED_PRESET_CATALOG,
   LAYOUT_ENGINE_LABELS,
+  OCCLUSION_MODE_LABELS,
   STUDIO_FONTS,
+  STUDIO_PALETTES,
   SURFACE_MATERIAL_LABELS,
+  TYPOGRAPHY_PAIRS,
   active,
   getMotionPresetById,
   loadAllCaptionFonts,
   overlay,
   presets,
+  resolveOcclusionMode,
   splitWords,
   type CaptionPresetConfig,
 } from '../../../packages/caption-engine'
 import { registerFontBuffer, sanitizeFontFamily } from '../../../packages/caption-engine/customFonts'
 import { store } from '../../../packages/storage'
-import { newEdit, type CustomFontRef, type MotionPresetOverrides, type Word } from '../../../packages/shared/model'
-import { Icon, Slider, Select, type Controls } from './common'
+import {
+  newEdit,
+  type CustomFontRef,
+  type MotionPresetOverrides,
+  type OcclusionMode,
+  type Word,
+} from '../../../packages/shared/model'
+import { Icon, Slider, Select, type Controls, type StagePreviewOverride } from './common'
+import { InspectorAccordion } from './components/VisualPreviewCard'
+import { useVideoFrameSnapshot } from './lib/useVideoFrameSnapshot'
 
 const TILE_SAMPLE_WORDS: Word[] = [
   { text: 'Build', start: 0.0, end: 0.34 },
@@ -61,6 +73,8 @@ const MotionTile = memo(function MotionTile({
   customFont,
   save,
   apply,
+  onHoverStart,
+  onHoverEnd,
 }: {
   preset: CaptionPresetConfig
   image: string
@@ -70,6 +84,8 @@ const MotionTile = memo(function MotionTile({
   customFont?: CustomFontRef
   save: () => void
   apply: () => void
+  onHoverStart?: () => void
+  onHoverEnd?: () => void
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -139,14 +155,26 @@ const MotionTile = memo(function MotionTile({
         type="button"
         aria-label={preset.name}
         aria-pressed={on}
-        onPointerEnter={() => animate(true)}
-        onPointerLeave={() => animate(false)}
-        onFocus={() => animate(true)}
-        onBlur={() => animate(false)}
+        onPointerEnter={() => {
+          animate(true)
+          onHoverStart?.()
+        }}
+        onPointerLeave={() => {
+          animate(false)
+          onHoverEnd?.()
+        }}
+        onFocus={() => {
+          animate(true)
+          onHoverStart?.()
+        }}
+        onBlur={() => {
+          animate(false)
+          onHoverEnd?.()
+        }}
         onClick={apply}
       >
         <span className="artwork">
-          <img src={image} alt="" loading="lazy" />
+          <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" />
           <canvas width="480" height="270" ref={canvas} aria-hidden="true" />
           {on && <Check size={14} weight="bold" />}
         </span>
@@ -236,7 +264,7 @@ const ClassicTile = memo(function ClassicTile({
         onClick={apply}
       >
         <span className="artwork">
-          <img src={image} alt="" loading="lazy" />
+          <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" />
           <canvas width="480" height="270" ref={canvas} aria-hidden="true" />
           {on && <Check size={14} weight="bold" />}
         </span>
@@ -293,7 +321,23 @@ const COLLECTION_OPTIONS: Record<string, string> = {
   Classic: 'Classic (72)',
 }
 
-export function StyleGallery({ c }: { c: Controls }) {
+const TYPOGRAPHY_PAIR_OPTIONS: Record<string, string> = Object.fromEntries(
+  Object.values(TYPOGRAPHY_PAIRS).map((pair) => [pair.id, pair.label]),
+)
+
+const STUDIO_PALETTE_OPTIONS: Record<string, string> = Object.fromEntries(
+  Object.values(STUDIO_PALETTES).map((pal) => [pal.id, pal.label]),
+)
+
+export function StyleGallery({
+  c,
+  videoRef,
+  onPreview,
+}: {
+  c: Controls
+  videoRef?: RefObject<HTMLVideoElement | null>
+  onPreview?: (preview: StagePreviewOverride) => void
+}) {
   const {
     e,
     set,
@@ -306,10 +350,12 @@ export function StyleGallery({ c }: { c: Controls }) {
   const [motionStars, setMotionStars] = useState<string[]>(readMotionFavorites)
   const [query, search] = useState('')
   const fontInput = useRef<HTMLInputElement>(null)
+  const snapshot = useVideoFrameSnapshot(videoRef, c.asset, t)
 
   useEffect(() => {
     void loadAllCaptionFonts(document.fonts, '/runtime/')
-  }, [])
+    return () => onPreview?.(null)
+  }, [onPreview])
 
   const activeMotionPreset = getMotionPresetById(e.motionPresetId)
   const effectiveLayout =
@@ -318,11 +364,20 @@ export function StyleGallery({ c }: { c: Controls }) {
   const effectiveShader =
     (e.motionPresetOverrides?.activeWordShader as CaptionPresetConfig['activeWordShader']) ||
     activeMotionPreset?.activeWordShader
+  const effectivePairId =
+    e.motionPresetOverrides?.typographyPairId || activeMotionPreset?.typographyPair.id
   const effectiveMaterial =
     (e.motionPresetOverrides?.surfaceMaterial as CaptionPresetConfig['surfaceMaterial']) ||
     activeMotionPreset?.surfaceMaterial
+  const effectivePaletteId =
+    e.motionPresetOverrides?.paletteId || activeMotionPreset?.palette.id
   const effectiveAccent =
-    e.motionPresetOverrides?.accentColor || activeMotionPreset?.palette.heroAccent || '#D4FF00'
+    e.motionPresetOverrides?.accentColor ||
+    (effectivePaletteId ? STUDIO_PALETTES[effectivePaletteId]?.heroAccent : undefined) ||
+    activeMotionPreset?.palette.heroAccent ||
+    '#D4FF00'
+  const effectiveOcclusion = resolveOcclusionMode(e, activeMotionPreset)
+  const vocalEchoEnabled = e.motionPresetOverrides?.vocalEcho !== false
 
   const fontOptions: Record<string, string> = Object.fromEntries(
     STUDIO_FONTS.map((f) => [f.id, f.label]),
@@ -450,7 +505,8 @@ export function StyleGallery({ c }: { c: Controls }) {
       seek(Math.max(word.start, e.range.start))
   }
 
-  const thumbs = info.thumbs.length ? info.thumbs : ['/lunar.jpg']
+  const liveThumb = snapshot.frameUrl || info.thumbs[0] || '/lunar.jpg'
+  const thumbs = info.thumbs.length ? info.thumbs : [liveThumb]
 
   return (
     <>
@@ -462,7 +518,9 @@ export function StyleGallery({ c }: { c: Controls }) {
             </span>
             {activeMotionPreset && (
               <span className="motion-active-sub">
-                {activeMotionPreset.category} · {activeMotionPreset.typographyPair.label}
+                {activeMotionPreset.category} ·{' '}
+                {(effectivePairId ? TYPOGRAPHY_PAIRS[effectivePairId]?.label : undefined) ??
+                  activeMotionPreset.typographyPair.label}
               </span>
             )}
           </div>
@@ -485,51 +543,95 @@ export function StyleGallery({ c }: { c: Controls }) {
         </div>
 
         {activeMotionPreset && (
-          <div className="motion-axis-controls">
-            <div className="setting-select">
-              <span>Layout</span>
-              <Select
-                label="Layout engine"
-                options={LAYOUT_ENGINE_LABELS}
-                value={effectiveLayout ?? activeMotionPreset.layoutEngine}
-                change={(v) => updateOverrides({ layoutEngine: v })}
-              />
-            </div>
-            <div className="setting-select">
-              <span>Active</span>
-              <Select
-                label="Active word shader"
-                options={ACTIVE_SHADER_LABELS}
-                value={effectiveShader ?? activeMotionPreset.activeWordShader}
-                change={(v) => updateOverrides({ activeWordShader: v })}
-              />
-            </div>
-            <div className="setting-select">
-              <span>Surface</span>
-              <Select
-                label="Surface material"
-                options={SURFACE_MATERIAL_LABELS}
-                value={effectiveMaterial ?? activeMotionPreset.surfaceMaterial}
-                change={(v) => updateOverrides({ surfaceMaterial: v })}
-              />
-            </div>
-            <div className="row">
-              <span className="section-title">Accent</span>
-              <div className="swatch-row">
-                {CURATED_ACCENT_SWATCHES.map((sw) => (
+          <InspectorAccordion title="5-Axis Remix" badge="Live" defaultOpen={true}>
+            <div className="motion-axis-controls">
+              <div className="setting-select">
+                <span>Layout</span>
+                <Select
+                  label="Layout engine"
+                  options={LAYOUT_ENGINE_LABELS}
+                  value={effectiveLayout ?? activeMotionPreset.layoutEngine}
+                  change={(v) => updateOverrides({ layoutEngine: v })}
+                />
+              </div>
+              <div className="setting-select">
+                <span>Shader</span>
+                <Select
+                  label="Active word shader"
+                  options={ACTIVE_SHADER_LABELS}
+                  value={effectiveShader ?? activeMotionPreset.activeWordShader}
+                  change={(v) => updateOverrides({ activeWordShader: v })}
+                />
+              </div>
+              <div className="setting-select">
+                <span>Type Pair</span>
+                <Select
+                  label="Typography pair"
+                  options={TYPOGRAPHY_PAIR_OPTIONS}
+                  value={effectivePairId ?? activeMotionPreset.typographyPair.id}
+                  change={(v) => updateOverrides({ typographyPairId: v })}
+                />
+              </div>
+              <div className="setting-select">
+                <span>Surface</span>
+                <Select
+                  label="Surface material"
+                  options={SURFACE_MATERIAL_LABELS}
+                  value={effectiveMaterial ?? activeMotionPreset.surfaceMaterial}
+                  change={(v) => updateOverrides({ surfaceMaterial: v })}
+                />
+              </div>
+              <div className="setting-select">
+                <span>Palette</span>
+                <Select
+                  label="Studio palette"
+                  options={STUDIO_PALETTE_OPTIONS}
+                  value={effectivePaletteId ?? activeMotionPreset.palette.id}
+                  change={(v) => updateOverrides({ paletteId: v, accentColor: undefined })}
+                />
+              </div>
+              <div className="setting-select">
+                <span>Depth</span>
+                <Select
+                  label="Subject depth occlusion"
+                  options={OCCLUSION_MODE_LABELS}
+                  value={effectiveOcclusion}
+                  change={(v) => updateOverrides({ occlusionMode: v as OcclusionMode })}
+                />
+              </div>
+              {effectiveOcclusion !== 'none' && (
+                <div className="row">
+                  <span className="section-title">Vocal Echo (110ms)</span>
                   <button
-                    key={sw.value}
                     type="button"
-                    className={'swatch' + (effectiveAccent.toUpperCase() === sw.value.toUpperCase() ? ' on' : '')}
-                    style={{ backgroundColor: sw.value }}
-                    aria-label={sw.label}
-                    aria-pressed={effectiveAccent.toUpperCase() === sw.value.toUpperCase()}
-                    onClick={() => updateOverrides({ accentColor: sw.value })}
-                  />
-                ))}
+                    className={'switch ' + (vocalEchoEnabled ? 'enabled' : '')}
+                    role="switch"
+                    aria-checked={vocalEchoEnabled}
+                    aria-label="Enable Vocal Echo held-note cycling"
+                    onClick={() => updateOverrides({ vocalEcho: !vocalEchoEnabled })}
+                  >
+                    <i />
+                  </button>
+                </div>
+              )}
+              <div className="row">
+                <span className="section-title">Accent</span>
+                <div className="swatch-row">
+                  {CURATED_ACCENT_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.value}
+                      type="button"
+                      className={'swatch' + (effectiveAccent.toUpperCase() === sw.value.toUpperCase() ? ' on' : '')}
+                      style={{ backgroundColor: sw.value }}
+                      aria-label={sw.label}
+                      aria-pressed={effectiveAccent.toUpperCase() === sw.value.toUpperCase()}
+                      onClick={() => updateOverrides({ accentColor: sw.value })}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          </InspectorAccordion>
         )}
 
         <div className="row">
@@ -617,17 +719,19 @@ export function StyleGallery({ c }: { c: Controls }) {
         )}
         {filteredMotionPresets.length > 0 && (
           <div className="styles">
-            {filteredMotionPresets.map((preset, idx) => (
+            {filteredMotionPresets.map((preset) => (
               <MotionTile
                 key={preset.id}
                 preset={preset}
-                image={thumbs[(idx * 5 + 2) % thumbs.length]}
+                image={liveThumb}
                 on={e.motionPresetId === preset.id}
                 favorite={motionStars.includes(preset.id)}
                 captionFont={e.captionFont}
                 customFont={e.customFont}
                 save={() => toggleMotionStar(preset.id)}
                 apply={() => applyMotionPreset(preset)}
+                onHoverStart={() => onPreview?.({ label: preset.name, motionPresetId: preset.id })}
+                onHoverEnd={() => onPreview?.(null)}
               />
             ))}
           </div>
