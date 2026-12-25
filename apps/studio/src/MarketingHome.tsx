@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -13,7 +13,10 @@ import { presets } from '../../../packages/caption-engine'
 import { Reveal, SiteFooter, SiteHeader } from './components/SiteChrome'
 import { TemplateTile } from './components/TemplateTile'
 import { FeaturesShowcase } from './components/FeaturesShowcase'
+import { FluidHeroSurface } from './components/FluidHeroSurface'
+import { HeroLinkInput } from './components/HeroLinkInput'
 import { setPendingIntent } from './lib/pendingMedia'
+import { navigateWithTransition, spawnButtonRipple } from './lib/motion/viewTransition'
 
 const FEATURED_TEMPLATES = [
   { id: 60, name: 'Spotlight' },
@@ -30,6 +33,8 @@ const WAVE_BARS = [
 export function MarketingHome() {
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
+  const heroWaveRef = useRef<HTMLDivElement>(null)
+  const dragDepthRef = useRef(0)
   const [dragging, setDragging] = useState(false)
 
   useEffect(() => {
@@ -39,24 +44,44 @@ export function MarketingHome() {
     }
   }, [router])
 
-  function openFiles(files: File[]) {
-    if (!files.length) return
-    setPendingIntent({ kind: 'files', files })
-    router.push('/editor')
-  }
+  const openFiles = useCallback(
+    (files: File[]) => {
+      if (!files.length) return
+      setPendingIntent({ kind: 'files', files })
+      navigateWithTransition(router, '/editor')
+    },
+    [router],
+  )
+
+  const browseFiles = useCallback(() => {
+    fileRef.current?.click()
+  }, [])
 
   return (
     <div
       className="ql-page-shell"
-      onDragOver={(ev) => {
+      onDragEnter={(ev) => {
+        if (!ev.dataTransfer?.types?.includes('Files')) return
         ev.preventDefault()
+        dragDepthRef.current++
         setDragging(true)
       }}
+      onDragOver={(ev) => {
+        if (!ev.dataTransfer?.types?.includes('Files')) return
+        ev.preventDefault()
+        if (!dragging) setDragging(true)
+      }}
       onDragLeave={(ev) => {
-        if (!ev.relatedTarget) setDragging(false)
+        if (!ev.dataTransfer?.types?.includes('Files')) return
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+        if (dragDepthRef.current === 0 || !ev.relatedTarget) {
+          dragDepthRef.current = 0
+          setDragging(false)
+        }
       }}
       onDrop={(ev) => {
         ev.preventDefault()
+        dragDepthRef.current = 0
         setDragging(false)
         const files = [...ev.dataTransfer.files]
         if (files.length) openFiles(files)
@@ -75,79 +100,95 @@ export function MarketingHome() {
         }}
       />
 
-      <div className="ql-wave-top">
-        <SiteHeader />
+      <div ref={heroWaveRef} className="ql-wave-top ql-wave-interactive">
+        <FluidHeroSurface containerRef={heroWaveRef} />
 
-        <main className="ql-container">
-          <section className="ql-hero">
-            <p className="ql-hero-kicker">100% local — your video never leaves your device.</p>
-            <h1>Start a new clip</h1>
+        <div className="ql-wave-foreground">
+          <SiteHeader choreo />
 
-            <div className="ql-local-dropzone-wrap">
-              <button
-                type="button"
-                className="ql-local-dropzone"
-                onClick={() => fileRef.current?.click()}
-              >
-                <FolderOpen size={22} weight="bold" />
-                <strong>Drop a video file or click to open</strong>
-                <span>MP4, MOV, MKV, WebM · Processed locally via WebCodecs</span>
-              </button>
-            </div>
+          <main className="ql-container">
+            <section className="ql-hero">
+              <p className="ql-hero-kicker ql-choreo-tagline">
+                100% local — your video never leaves your device.
+              </p>
+              <h1 className="ql-choreo-heading">Start a new clip</h1>
 
-            <div className="ql-quick-actions">
-              <button
-                type="button"
-                className="ql-quick-btn"
-                onClick={() => {
-                  setPendingIntent({ kind: 'project', projectId: 'sample' })
-                  router.push('/editor?project=sample')
-                }}
-              >
-                <PlayCircle size={15} weight="bold" />
-                <span>Try sample clip</span>
-              </button>
-              <span className="ql-quick-sep" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                className="ql-quick-btn"
-                onClick={() => {
-                  setPendingIntent({ kind: 'action', action: 'record' })
-                  router.push('/editor?action=record')
-                }}
-              >
-                <Record size={15} weight="bold" />
-                <span>Record screen</span>
-              </button>
-            </div>
-          </section>
-
-          <section className="ql-templates-band" aria-labelledby="templates-heading">
-            <div className="ql-section-head">
-              <h2 id="templates-heading">Caption templates</h2>
-              <Link href="/templates" className="ql-all-link">
-                <span>All {presets.length}</span>
-                <ArrowRight size={14} weight="regular" />
-              </Link>
-            </div>
-
-            <div className="ql-template-strip">
-              {FEATURED_TEMPLATES.map((tpl) => (
-                <TemplateTile
-                  key={tpl.id}
-                  id={tpl.id}
-                  name={tpl.name}
-                  onClick={() => {
-                    setPendingIntent({ kind: 'template', styleId: tpl.id })
-                    router.push(`/editor?template=${tpl.id}`)
-                  }}
+              <div className="ql-choreo-input">
+                <HeroLinkInput
+                  externalDragActive={dragging}
+                  onOpenFiles={openFiles}
+                  onBrowseFiles={browseFiles}
                 />
-              ))}
-            </div>
-          </section>
-        </main>
+              </div>
+
+              <div className="ql-quick-actions ql-choreo-actions">
+                <button
+                  type="button"
+                  className="ql-quick-btn"
+                  onClick={browseFiles}
+                >
+                  <FolderOpen size={15} weight="bold" />
+                  <span>Upload file</span>
+                </button>
+                <span className="ql-quick-sep" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  className="ql-quick-btn"
+                  onClick={() => {
+                    setPendingIntent({ kind: 'action', action: 'record' })
+                    navigateWithTransition(router, '/editor?action=record')
+                  }}
+                >
+                  <Record size={15} weight="bold" />
+                  <span>Record screen</span>
+                </button>
+                <span className="ql-quick-sep" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  className="ql-quick-btn"
+                  onClick={() => {
+                    setPendingIntent({ kind: 'project', projectId: 'sample' })
+                    navigateWithTransition(router, '/editor?project=sample')
+                  }}
+                >
+                  <PlayCircle size={15} weight="bold" />
+                  <span>Try sample</span>
+                </button>
+              </div>
+            </section>
+
+            <section
+              className="ql-templates-band ql-choreo-templates"
+              aria-labelledby="templates-heading"
+            >
+              <div className="ql-section-head">
+                <h2 id="templates-heading">Caption templates</h2>
+                <Link href="/templates" className="ql-all-link">
+                  <span>All {presets.length}</span>
+                  <ArrowRight size={14} weight="regular" />
+                </Link>
+              </div>
+
+              <div className="ql-template-strip">
+                {FEATURED_TEMPLATES.map((tpl) => (
+                  <TemplateTile
+                    key={tpl.id}
+                    id={tpl.id}
+                    name={tpl.name}
+                    onClick={() => {
+                      setPendingIntent({ kind: 'template', styleId: tpl.id })
+                      navigateWithTransition(router, `/editor?template=${tpl.id}`)
+                    }}
+                  />
+                ))}
+              </div>
+            </section>
+          </main>
+        </div>
       </div>
 
       <div className="ql-container">
@@ -326,15 +367,22 @@ export function MarketingHome() {
         <Reveal>
           <section className="ql-closing-cta" aria-labelledby="closing-heading">
             <h2 id="closing-heading">Start cutting.</h2>
-            <Link href="/editor" className="ql-pill-cta lg">
+            <Link
+              href="/editor"
+              className="ql-pill-cta lg"
+              onPointerDown={(ev) => spawnButtonRipple(ev.currentTarget, ev.clientX, ev.clientY)}
+              onClick={(ev) => {
+                if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
+                ev.preventDefault()
+                navigateWithTransition(router, '/editor')
+              }}
+            >
               Open Editor
             </Link>
           </section>
         </Reveal>
         <SiteFooter />
       </div>
-
-      {dragging && <div className="ql-drop-overlay">Drop video to open in Qlipix</div>}
     </div>
   )
 }

@@ -1,4 +1,9 @@
-import { clamp } from '../shared/model'
+import { clamp, type CaptionBackground } from '../shared/model'
+import {
+  needsDarkInkOnCaptionBg,
+  paintCaptionBgCentered,
+  resolveCaptionBg,
+} from './background'
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export const collection = [
   ['Spotlight', 'Inter', 850, 1.09, false],
@@ -37,9 +42,11 @@ export function motion(
   size: number,
   position: number,
   fontOverride?: string,
+  captionBg?: CaptionBackground,
 ) {
   const spec = signature[id]
   if (!spec || !texts.length) return
+  const bg = resolveCaptionBg(captionBg)
   const w = ctx.canvas.width,
     h = ctx.canvas.height
   const rtl = texts.some((t) => /[\u0600-\u08ff]/.test(t))
@@ -89,24 +96,25 @@ export function motion(
     ctx.roundRect(x - bw / 2, y - bh / 2, bw, bh, r)
     ctx.fill()
   }
-  if (id === 3 || id === 9) {
-    panel(0, 0, width + px * 0.9, height + px * 0.36, px * 0.09, '#090909eb')
-    if (id === 3) {
-      const m = (width + px * 0.9) * ((index + progress) / texts.length)
-      panel((m - width - px * 0.9) / 2, height / 2 + px * 0.18, m, px * 0.08, 0, '#fff')
-    }
+  if (bg.enabled && bg.mode === 'phrase') {
+    paintCaptionBgCentered(ctx, 0, 0, width, height, px, bg)
+  }
+  if (id === 3) {
+    const barSpan = width + px * 0.36
+    const m = barSpan * ((index + progress) / texts.length)
+    panel((m - barSpan) / 2, height / 2 + px * 0.14, m, px * 0.075, px * 0.03, '#fff')
   }
   if (id === 7 && !rtl) ctx.transform(1, 0, -0.14, 1, 0, 0)
   let top = -height / 2,
     offset = 0
-  for (const [r, row] of rows.entries()) {
+  for (const row of rows) {
     const { em, letters, widths, font } = row
     const y = top + row.height * 0.5
     top += row.height
     ctx.font = font
     const lineActive = index >= offset && index < offset + letters.length
-    if (id === 11 && r === rows.length - 1) {
-      panel(0, y, row.width + em * 0.56, row.height, em * 0.02, '#fff')
+    if (bg.enabled && bg.mode === 'line') {
+      paintCaptionBgCentered(ctx, 0, y, row.width, row.height * 0.86, em, bg)
     }
     let x = -row.width / 2
     for (const [n, word] of letters.entries()) {
@@ -123,37 +131,30 @@ export function motion(
         if (id === 7) ctx.translate((rise - 1) * em * 0.32, 0)
       }
       if (id === 4 && !rtl) ctx.rotate((i % 2 ? 1 : -1) * (hot ? 0.05 : 0.022))
-      const tag = id === 4 || (id === 0 && hot)
-      const reverse = (id === 11 && r === rows.length - 1) || (tag && hot)
-      if (tag) {
-        panel(
-          0,
-          0,
-          bw + em * 0.36,
-          em * (rtl ? 2.25 : 1.24),
-          em * (id === 0 ? 0.25 : 0.04),
-          hot ? '#fff' : '#090909e8',
-        )
+      if (bg.enabled && bg.mode === 'word' && hot) {
+        paintCaptionBgCentered(ctx, 0, 0, bw, em * (rtl ? 2.05 : 1.14), em, bg)
       }
-      if (!reverse && ![3, 4, 9].includes(id)) {
+      const wordHasBg = bg.enabled && (bg.mode !== 'word' || hot)
+      const reverse = wordHasBg && needsDarkInkOnCaptionBg(bg)
+      if (!reverse) {
         ctx.shadowColor = id === 10 && hot ? '#fff' : '#000'
-        ctx.shadowBlur = em * (id === 10 ? 0.25 : 0.13) * scale
-        ctx.shadowOffsetY = em * 0.03 * scale
-        ctx.strokeStyle = '#090909be'
-        ctx.lineWidth = em * (id === 7 ? 0.14 : 0.055)
+        ctx.shadowBlur = em * (id === 10 ? 0.25 : 0.14) * scale
+        ctx.shadowOffsetY = em * 0.035 * scale
+        ctx.strokeStyle = '#090909cc'
+        ctx.lineWidth = em * (id === 7 ? 0.14 : 0.075)
         ctx.strokeText(word, 0, 0)
       }
       if (hot && id === 6 && !rtl) ctx.transform(1, 0, -0.18, 1, 0, 0)
       if (!hot) {
-        if (id === 10 || id === 7 || id === 6) ctx.globalAlpha = 0.55
+        if (id === 0 || id === 4 || id === 10 || id === 7 || id === 6) ctx.globalAlpha = 0.62
         if ((id === 5 || id === 1) && !lineActive) ctx.globalAlpha = 0.72
         if (id === 9 && i > index) ctx.globalAlpha = 0.25
       }
-      ctx.fillStyle = reverse ? '#080808' : '#fff'
+      ctx.fillStyle = reverse ? '#09090b' : '#fff'
       if (id === 2 && !hot && !rtl) {
         ctx.shadowBlur = 0
         ctx.lineWidth = em * 0.037
-        ctx.strokeStyle = 'white'
+        ctx.strokeStyle = reverse ? '#09090b' : 'white'
         ctx.strokeText(word, 0, 0)
       } else ctx.fillText(word, 0, 0)
       if (hot && (id === 8 || id === 6 || id === 9 || id === 5)) {
@@ -166,7 +167,7 @@ export function motion(
           length,
           em * (id === 9 ? 0.9 : id === 8 ? 0.095 : 0.05),
           em * 0.03,
-          '#fff',
+          reverse ? '#09090b' : '#fff',
         )
       }
       ctx.restore()

@@ -1,4 +1,9 @@
-import { clamp, time, parse, type Range, type Edit, type Word } from '../shared/model'
+import { clamp, time, parse, type CaptionBackground, type Range, type Edit, type Word } from '../shared/model'
+import {
+  needsDarkInkOnCaptionBg,
+  paintCaptionBgCentered,
+  resolveCaptionBg,
+} from './background'
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export const fonts: Record<string, string> = {
   Inter: '100 900',
@@ -56,6 +61,16 @@ export {
   loadAllCaptionFonts,
   type CaptionFontFaceDescriptor,
 } from './fonts'
+export {
+  resolveCaptionBg,
+  hexToRgba,
+  isLightBgColor,
+  needsDarkInkOnCaptionBg,
+  computeCaptionBgPadding,
+  paintCaptionBgBox,
+  paintCaptionBgCentered,
+  paintCaptionBgPadded,
+} from './background'
 export {
   STOP_WORDS,
   ORPHAN_GUARD_WORDS,
@@ -271,10 +286,12 @@ function paint(
   size: number,
   y: number,
   fontOverride?: string,
+  captionBg?: CaptionBackground,
 ) {
   const p = presets[id] ?? presets[0],
     w = ctx.canvas.width,
     h = ctx.canvas.height
+  const bg = resolveCaptionBg(captionBg)
   const rtl = texts.some((x) => /[\u0600-\u08ff]/.test(x))
   const name = rtl ? 'Nastaliq' : fontOverride ? `"${fontOverride}"` : p.font
   const px = Math.min(h * 0.072, w * 0.093) * p.scale * size
@@ -293,36 +310,40 @@ function paint(
   ctx.translate(w / 2, clamp((y * h) / 100, row * scale * 0.58, h - row * scale * 0.58))
   ctx.scale(scale, scale)
   ctx.lineJoin = 'round'
-  if (p.box === 1 || p.box === 2) {
-    ctx.fillStyle = p.box === 1 ? '#000d' : '#fff'
-    ctx.beginPath()
-    ctx.roundRect(-width / 2 - px * 0.34, -row / 2, width + px * 0.68, row, px * 0.15)
-    ctx.fill()
-  } else {
-    ctx.shadowColor = '#000'
-    ctx.shadowBlur = px * 0.12
-    ctx.shadowOffsetY = px * 0.045
+  if (bg.enabled && (bg.mode === 'phrase' || bg.mode === 'line')) {
+    paintCaptionBgCentered(ctx, 0, 0, width, row * 0.86, px, bg)
   }
   let x = -width / 2
   for (let i = 0; i < txt.length; i++) {
     const cx = (x + widths[i] / 2) * (rtl ? -1 : 1)
     x += widths[i] + gap
     if (p.anim === 2 && i > index) continue
-    ctx.globalAlpha = p.anim === 3 && index !== i ? 0.43 : 1
-    ctx.fillStyle = p.box === 2 ? '#090909' : '#fff'
-    if (p.box === 3) {
-      ctx.strokeStyle = '#000'
-      ctx.lineWidth = px * 0.16
+    const hot = i === index
+    const wordHasBg = bg.enabled && (bg.mode !== 'word' || hot)
+    const darkInk = wordHasBg && needsDarkInkOnCaptionBg(bg)
+    ctx.save()
+    ctx.globalAlpha = p.anim === 3 && !hot ? 0.43 : 1
+    if (bg.enabled && bg.mode === 'word' && hot) {
+      paintCaptionBgCentered(ctx, cx, 0, widths[i], row * 0.86, px, bg)
+    }
+    if (!darkInk) {
+      ctx.shadowColor = '#000'
+      ctx.shadowBlur = px * 0.14
+      ctx.shadowOffsetY = px * 0.045
+      ctx.strokeStyle = '#090909'
+      ctx.lineWidth = px * (p.box === 3 ? 0.16 : 0.085)
       ctx.strokeText(txt[i], cx, 0)
     }
+    ctx.fillStyle = darkInk ? '#09090b' : '#fff'
     ctx.fillText(txt[i], cx, 0)
+    ctx.restore()
   }
   ctx.restore()
 }
 export function overlay(ctx: Context, e: Edit, t: number) {
   const fontOverride = e.captionFont || e.customFont?.name || undefined
   if (e.title.trim() && t >= e.range.start && t < e.range.start + e.titleUntil)
-    paint(ctx, [e.title], 0, 1, 10, 1.18, 19, fontOverride)
+    paint(ctx, [e.title], 0, 1, 10, 1.18, 19, fontOverride, e.captionBg)
   if (!e.captions) return
   const i = active(e.words, t)
   if (i < 0) return
@@ -357,6 +378,7 @@ export function overlay(ctx: Context, e: Edit, t: number) {
       e.size,
       e.position,
       fontOverride,
+      e.captionBg,
     )
     return
   }
@@ -371,8 +393,9 @@ export function overlay(ctx: Context, e: Edit, t: number) {
       e.size,
       e.position,
       fontOverride,
+      e.captionBg,
     )
-  else paint(ctx, texts, i - first, elapsed, e.style, e.size, e.position, fontOverride)
+  else paint(ctx, texts, i - first, elapsed, e.style, e.size, e.position, fontOverride, e.captionBg)
 }
 
 // Start a fresh line at the trim point, after a sentence, or after a long pause.

@@ -748,10 +748,32 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     files = useRef<HTMLInputElement>(null),
     end = useRef(0),
     start = useRef(0),
-    loopRef = useRef(loop)
-  end.current = e?.range.end || 0
-  start.current = e?.range.start || 0
+    durationRef = useRef(0),
+    loopRef = useRef(loop),
+    lastUiTimeRef = useRef(0),
+    lastUiCommitAtRef = useRef(0)
+  end.current = e?.range.end ?? asset?.info.duration ?? 0
+  start.current = e?.range.start ?? 0
+  durationRef.current = asset?.info.duration ?? 0
   loopRef.current = loop
+
+  const commitTime = useCallback((nextTime: number, force = false) => {
+    const safeTime = Number.isFinite(nextTime) ? Math.max(0, nextTime) : 0
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (
+      !force &&
+      Math.abs(safeTime - lastUiTimeRef.current) < 0.05 &&
+      now - lastUiCommitAtRef.current < 50
+    ) {
+      return
+    }
+    if (Math.abs(safeTime - lastUiTimeRef.current) < 0.0005 && !force) {
+      return
+    }
+    lastUiTimeRef.current = safeTime
+    lastUiCommitAtRef.current = now
+    update((prev) => (Math.abs(prev - safeTime) < 0.0005 ? prev : safeTime))
+  }, [])
 
   const seek = (x: number) => {
     const v = video.current
@@ -760,7 +782,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       const clamped = clamp(x, 0, asset.info.duration)
       v.currentTime = clamped
       audioScheduler.seek(clamped, +speed)
-      update(v.currentTime)
+      commitTime(clamped, true)
     }
   }
 
@@ -823,53 +845,94 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     }
   }
 
+  const commitTimeRef = useRef(commitTime)
+  commitTimeRef.current = commitTime
+
   useEffect(() => {
     const v = video.current
-    if (!v || !asset) return
+    const assetId = asset?.id
+    if (!v || !assetId) return
     let frame = 0
-    const init = () => {
-      const time = asset.id === 'sample' ? 8.2 : start.current
-      v.currentTime = time
-      update(time)
+    let disposed = false
+
+    const stopLoop = () => {
+      if (frame) {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
     }
+
+    const init = () => {
+      if (disposed) return
+      const initialTime = assetId === 'sample' ? 8.2 : start.current
+      if (Math.abs(v.currentTime - initialTime) > 0.001) {
+        v.currentTime = initialTime
+      }
+      commitTimeRef.current(initialTime, true)
+    }
+
     const run = () => {
-      if (v.paused) return
-      if (v.currentTime >= end.current) {
+      frame = 0
+      if (disposed || v.paused || v.ended) return
+      const rangeStart = start.current
+      const rangeEnd = end.current > rangeStart + 0.01 ? end.current : durationRef.current
+      if (rangeEnd > rangeStart + 0.01 && v.currentTime >= rangeEnd) {
         if (loopRef.current) {
-          v.currentTime = start.current
-          audioScheduler.play(start.current, v.playbackRate || 1)
+          v.currentTime = rangeStart
+          audioScheduler.play(rangeStart, v.playbackRate || 1)
+          commitTimeRef.current(rangeStart, true)
         } else {
-          v.pause()
+          v.currentTime = rangeEnd
           audioScheduler.pause()
-          v.currentTime = end.current
-          update(v.currentTime)
+          commitTimeRef.current(rangeEnd, true)
+          v.pause()
           return
         }
       }
       audioScheduler.syncWithVideo(v.currentTime, !v.paused, v.playbackRate || 1)
-      update(v.currentTime)
-      frame = requestAnimationFrame(run)
-    }
-    const begin = () => {
-      play(true)
-      audioScheduler.play(v.currentTime, v.playbackRate || 1)
-      cancelAnimationFrame(frame)
-      run()
-    }
-    const stop = () => {
-      cancelAnimationFrame(frame)
-      audioScheduler.pause()
-      play(false)
-      update(v.currentTime)
-    }
-    const ended = () => {
-      if (loopRef.current) {
-        v.currentTime = start.current
-        void v.play()
-      } else {
-        audioScheduler.pause()
+      commitTimeRef.current(v.currentTime, false)
+      if (!disposed && !v.paused) {
+        frame = requestAnimationFrame(run)
       }
     }
+
+    const scheduleRun = () => {
+      stopLoop()
+      if (!disposed && !v.paused) {
+        frame = requestAnimationFrame(run)
+      }
+    }
+
+    const begin = () => {
+      if (disposed) return
+      play(true)
+      audioScheduler.play(v.currentTime, v.playbackRate || 1)
+      scheduleRun()
+    }
+
+    const stop = () => {
+      stopLoop()
+      audioScheduler.pause()
+      if (!disposed) {
+        play(false)
+        commitTimeRef.current(v.currentTime, true)
+      }
+    }
+
+    const ended = () => {
+      stopLoop()
+      if (disposed) return
+      if (loopRef.current) {
+        v.currentTime = start.current
+        commitTimeRef.current(start.current, true)
+        void v.play().catch(() => {})
+      } else {
+        audioScheduler.pause()
+        play(false)
+        commitTimeRef.current(v.currentTime, true)
+      }
+    }
+
     v.addEventListener('play', begin)
     v.addEventListener('pause', stop)
     v.addEventListener('ended', ended)
@@ -877,7 +940,8 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
     else v.addEventListener('loadedmetadata', init)
     play(false)
     return () => {
-      cancelAnimationFrame(frame)
+      disposed = true
+      stopLoop()
       audioScheduler.pause()
       v.removeEventListener('play', begin)
       v.removeEventListener('pause', stop)

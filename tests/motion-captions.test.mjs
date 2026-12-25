@@ -14,8 +14,8 @@ await build({
       "export * from './packages/caption-engine/vocalEcho'",
       "export * from './packages/caption-engine/subjectOcclusion'",
       "export * from './packages/caption-engine/viralLayouts'",
-      "export { overlay } from './packages/caption-engine/index'",
-      "export { readEdit, newEdit } from './packages/shared/model'",
+      "export { overlay, resolveCaptionBg, createKineticPreset } from './packages/caption-engine/index'",
+      "export { readEdit, newEdit, DEFAULT_CAPTION_BG } from './packages/shared/model'",
     ].join('\n'),
     resolveDir: process.cwd(),
   },
@@ -47,8 +47,12 @@ const {
   computeSwissBentoRows,
   computeIgStoryGooeyModel,
   traceMergedGooeyPolygon,
+  overlay,
+  resolveCaptionBg,
+  createKineticPreset,
   readEdit,
   newEdit,
+  DEFAULT_CAPTION_BG,
 } = await import('../test-results/motion-captions.mjs')
 
 test('enrichTranscript chunks phrases on pauses > 0.24s, punctuation, and prevents orphan prepositions', () => {
@@ -434,4 +438,186 @@ test('Viral Engine 3 (ig-story-gooey) builds stepped lines and traces unified me
   assert.ok(ctx.calls.includes('arcTo'), 'merged multi-line gooey polygon must use arcTo for convex/concave fillets')
 })
 
+function createSpyDrawCtx(width = 1080, height = 1920) {
+  let fontPx = 40
+  const ops = []
+  return {
+    ops,
+    canvas: { width, height },
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    fillStyle: '#fff',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    lineJoin: 'round',
+    lineCap: 'round',
+    miterLimit: 2,
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    textAlign: 'center',
+    textBaseline: 'middle',
+    direction: 'ltr',
+    set font(val) {
+      const m = /(\d+(?:\.\d+)?)px/.exec(String(val))
+      if (m) fontPx = Number(m[1])
+    },
+    get font() {
+      return `${fontPx}px sans-serif`
+    },
+    measureText(text) {
+      return { width: Math.max(1, String(text).length) * fontPx * 0.56 }
+    },
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    rotate() {},
+    transform() {},
+    clip() {},
+    rect() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arcTo() {
+      ops.push('arcTo')
+    },
+    roundRect() {
+      ops.push('roundRect')
+    },
+    fill() {
+      ops.push('fill')
+    },
+    stroke() {
+      ops.push('stroke')
+    },
+    fillRect() {
+      ops.push('fillRect')
+    },
+    fillText() {
+      ops.push('fillText')
+    },
+    strokeText() {
+      ops.push('strokeText')
+    },
+    createLinearGradient() {
+      return { addColorStop() {} }
+    },
+  }
+}
 
+test('Caption background is OFF by default across Classic, Signature, Motion, Viral, and Kinetic engines', () => {
+  const fresh = newEdit(10)
+  assert.equal(resolveCaptionBg(fresh.captionBg).enabled, false)
+  assert.equal(DEFAULT_CAPTION_BG.enabled, false)
+
+  const words = [
+    { text: 'Build', start: 0.0, end: 0.35 },
+    { text: 'the', start: 0.36, end: 0.55 },
+    { text: 'FUTURE', start: 0.56, end: 1.2 },
+    { text: 'now', start: 1.21, end: 1.6 },
+  ]
+
+  // 1. Default Signature style (style 60 Spotlight — previously drew white/black word pills)
+  const sigCtx = createSpyDrawCtx()
+  overlay(sigCtx, { ...fresh, style: 60, words }, 0.7)
+  assert.ok(sigCtx.ops.includes('fillText'), 'Signature caption must render text')
+  assert.equal(sigCtx.ops.includes('roundRect'), false, 'Default signature caption must NOT draw background boxes')
+
+  // 2. Classic boxed style (style 1 — previously drew dark box)
+  const classicCtx = createSpyDrawCtx()
+  overlay(classicCtx, { ...fresh, style: 1, words }, 0.7)
+  assert.ok(classicCtx.ops.includes('fillText'))
+  assert.equal(classicCtx.ops.includes('roundRect'), false, 'Default classic caption must NOT draw background boxes')
+
+  // 3. Motion preset with frosted glass + sliding pill (previously forced glass + pill bg)
+  const motionPreset = CURATED_PRESET_CATALOG.find(
+    (p) => p.surfaceMaterial === 'frosted-glass-specular' && p.layoutEngine === 'karaoke-2line',
+  )
+  assert.ok(motionPreset)
+  const motionCtx = createSpyDrawCtx()
+  overlay(motionCtx, { ...fresh, motionPresetId: motionPreset.id, words }, 0.7)
+  assert.ok(motionCtx.ops.includes('fillText'))
+  assert.equal(motionCtx.ops.includes('roundRect'), false, 'Default motion preset must NOT draw background plates')
+
+  // 4. Viral ig-story-gooey preset (previously forced merged pill bg)
+  const gooeyPreset = CURATED_PRESET_CATALOG.find((p) => p.layoutEngine === 'ig-story-gooey')
+  assert.ok(gooeyPreset)
+  const gooeyCtx = createSpyDrawCtx()
+  overlay(gooeyCtx, { ...fresh, motionPresetId: gooeyPreset.id, words }, 0.7)
+  assert.ok(gooeyCtx.ops.includes('fillText'))
+  assert.equal(gooeyCtx.ops.includes('arcTo'), false, 'Default ig-story-gooey must NOT draw gooey background')
+  assert.equal(gooeyCtx.ops.includes('roundRect'), false, 'Default ig-story-gooey must NOT draw box background')
+
+  // 5. Kinetic karaoke-pill & typewriter-beam (previously forced pill/box bg)
+  const kineticCtx = createSpyDrawCtx()
+  overlay(kineticCtx, { ...fresh, kinetic: createKineticPreset('karaoke-pill'), words }, 0.7)
+  assert.ok(kineticCtx.ops.includes('fillText'))
+  assert.equal(kineticCtx.ops.includes('roundRect'), false, 'Default kinetic karaoke-pill must NOT draw background pill')
+})
+
+test('Enabling user captionBg renders customized background and persists cleanly via readEdit', () => {
+  const words = [
+    { text: 'Build', start: 0.0, end: 0.35 },
+    { text: 'the', start: 0.36, end: 0.55 },
+    { text: 'FUTURE', start: 0.56, end: 1.2 },
+    { text: 'now', start: 1.21, end: 1.6 },
+  ]
+  const customBg = {
+    enabled: true,
+    mode: 'word',
+    style: 'brutalist',
+    color: '#FACC15',
+    opacity: 0.92,
+    paddingX: 0.65,
+    paddingY: 0.35,
+    radius: 0.4,
+    borderWidth: 2.5,
+    borderColor: '#09090B',
+  }
+
+  const payload = {
+    ...newEdit(10),
+    words,
+    captionBg: customBg,
+  }
+  const persisted = readEdit(JSON.stringify(payload), 10)
+  assert.deepEqual(persisted.captionBg, customBg)
+
+  // Signature style with user bg enabled draws background
+  const ctx1 = createSpyDrawCtx()
+  overlay(ctx1, persisted, 0.7)
+  assert.ok(ctx1.ops.includes('roundRect'), 'Enabled captionBg must paint background rect')
+  assert.ok(ctx1.ops.includes('stroke'), 'Brutalist/bordered captionBg must stroke border')
+
+  // Motion preset with phrase glass bg enabled draws background
+  const motionPreset = CURATED_PRESET_CATALOG.find((p) => p.layoutEngine === 'karaoke-2line')
+  const ctx2 = createSpyDrawCtx()
+  overlay(
+    ctx2,
+    {
+      ...persisted,
+      motionPresetId: motionPreset.id,
+      captionBg: { ...customBg, mode: 'phrase', style: 'glass' },
+    },
+    0.7,
+  )
+  assert.ok(ctx2.ops.includes('roundRect'), 'Motion preset with enabled captionBg must draw backdrop')
+
+  // Viral ig-story-gooey with solid line bg enabled draws merged arcTo polygon
+  const gooeyPreset = CURATED_PRESET_CATALOG.find((p) => p.layoutEngine === 'ig-story-gooey')
+  const ctx3 = createSpyDrawCtx()
+  overlay(
+    ctx3,
+    {
+      ...persisted,
+      motionPresetId: gooeyPreset.id,
+      captionBg: { ...customBg, mode: 'line', style: 'solid' },
+    },
+    0.7,
+  )
+  assert.ok(ctx3.ops.includes('arcTo'), 'Enabled solid line captionBg on ig-story-gooey must trace merged polygon')
+})

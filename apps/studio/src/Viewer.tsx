@@ -190,9 +190,11 @@ export function Viewer({
     if ('preservesPitch' in v) {
       ;(v as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch = wantPreserve
     }
-    const targetVol = duckEnvelope ? gainAtTime(duckEnvelope, info.duration, t) : 1
-    if (Math.abs(v.volume - targetVol) > 0.01) {
-      v.volume = clamp(targetVol, 0.03, 1)
+    if (duckEnvelope) {
+      const targetVol = gainAtTime(duckEnvelope, info.duration, t)
+      if (Math.abs(v.volume - targetVol) > 0.01) {
+        v.volume = clamp(targetVol, 0.03, 1)
+      }
     }
   }, [speed, rampSpeed, e.speedRamp?.enabled, e.speedRamp?.preservePitch, duckEnvelope, info.duration, t, video, url])
 
@@ -319,82 +321,85 @@ export function Viewer({
     effectiveColorGrade?.customLutName,
   ])
 
-  useEffect(() => {
+  const drawCurrentRef = useRef<() => void>(() => {})
+  drawCurrentRef.current = () => {
     const comp = compositorRef.current
+    const v = video.current
+    if (!v) return
+    const layout = latestLayout.current
+    let liveBlur = layout.motionBlur
+    if (layout.speedRamp?.enabled) {
+      const curSpeed = speedAtSourceTime(layout.speedRamp, layout.range, v.currentTime)
+      const desiredRate = clamp(curSpeed * layout.baseSpeed, 0.1, 8)
+      if (Math.abs(v.playbackRate - desiredRate) > 0.02) {
+        v.playbackRate = desiredRate
+      }
+      liveBlur = computeShutterBlur(layout.speedRamp, curSpeed)
+    }
+    if (layout.duckEnvelope) {
+      const targetVol = gainAtTime(layout.duckEnvelope, layout.duration, v.currentTime)
+      if (Math.abs(v.volume - targetVol) > 0.01) {
+        v.volume = clamp(targetVol, 0.03, 1)
+      }
+    }
+
+    if (comp && glActive) {
+      comp.resize(layout.w, layout.h)
+      const ok = comp.renderFrame(v, {
+        boxX: layout.x / layout.w,
+        boxY: layout.y / layout.h,
+        boxW: layout.dw / layout.w,
+        boxH: layout.dh / layout.h,
+        alphaCheckerboard: layout.alphaPreview,
+        overlayOnly: layout.alphaPreview,
+        motionBlur: liveBlur,
+        colorGrade: layout.colorGrade,
+        splitWipe: layout.splitWipe,
+        timeSec: v.currentTime || layout.timeSec,
+      })
+      if (ok) {
+        if (v.readyState >= 2 || layout.alphaPreview) {
+          setGlPainted((p) => (p ? p : true))
+        }
+        return
+      }
+      setGlPainted((p) => (p ? false : p))
+    }
+
+    // Clean 2D canvas fallback when WebGL2 is unavailable
+    const c2d = fallback2dCanvas.current
+    if (!c2d || layout.alphaPreview || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return
+    if (c2d.width !== layout.w || c2d.height !== layout.h) {
+      c2d.width = layout.w
+      c2d.height = layout.h
+    }
+    const ctx = c2d.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, layout.w, layout.h)
+    try {
+      ctx.drawImage(v, layout.x, layout.y, layout.dw, layout.dh)
+    } catch {
+      /* video still decoding */
+    }
+  }
+
+  // Persistent playback frame loop & video readiness listeners (never torn down on time ticks)
+  useEffect(() => {
     const v = video.current as VideoWithRVFC | null
     if (!v) return
 
-    const drawCurrent = () => {
-      const layout = latestLayout.current
-      let liveBlur = layout.motionBlur
-      if (layout.speedRamp?.enabled) {
-        const curSpeed = speedAtSourceTime(layout.speedRamp, layout.range, v.currentTime)
-        const desiredRate = clamp(curSpeed * layout.baseSpeed, 0.1, 8)
-        if (Math.abs(v.playbackRate - desiredRate) > 0.02) {
-          v.playbackRate = desiredRate
-        }
-        liveBlur = computeShutterBlur(layout.speedRamp, curSpeed)
-      }
-      if (layout.duckEnvelope) {
-        const targetVol = gainAtTime(layout.duckEnvelope, layout.duration, v.currentTime)
-        if (Math.abs(v.volume - targetVol) > 0.01) {
-          v.volume = clamp(targetVol, 0.03, 1)
-        }
-      } else if (v.volume !== 1) {
-        v.volume = 1
-      }
-
-      if (comp && glActive) {
-        comp.resize(layout.w, layout.h)
-        const ok = comp.renderFrame(v, {
-          boxX: layout.x / layout.w,
-          boxY: layout.y / layout.h,
-          boxW: layout.dw / layout.w,
-          boxH: layout.dh / layout.h,
-          alphaCheckerboard: layout.alphaPreview,
-          overlayOnly: layout.alphaPreview,
-          motionBlur: liveBlur,
-          colorGrade: layout.colorGrade,
-          splitWipe: layout.splitWipe,
-          timeSec: v.currentTime || layout.timeSec,
-        })
-        if (ok) {
-          if (v.readyState >= 2 || layout.alphaPreview) {
-            setGlPainted((p) => (p ? p : true))
-          }
-          return
-        }
-        // WebGL2 render failed -> cleanly fall through to 2D Canvas so frames never render blank
-        setGlPainted(false)
-      }
-
-      // Clean 2D canvas fallback when WebGL2 is unavailable
-      const c2d = fallback2dCanvas.current
-      if (!c2d || layout.alphaPreview || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return
-      if (c2d.width !== layout.w || c2d.height !== layout.h) {
-        c2d.width = layout.w
-        c2d.height = layout.h
-      }
-      const ctx = c2d.getContext('2d')
-      if (!ctx) return
-      ctx.clearRect(0, 0, layout.w, layout.h)
-      try {
-        ctx.drawImage(v, layout.x, layout.y, layout.dw, layout.dh)
-      } catch {
-        /* video still decoding */
-      }
-    }
-
     const onMediaReady = () => {
       if (v.readyState >= 2 && v.videoWidth > 0) ready((p) => (p ? p : true))
-      drawCurrent()
+      drawCurrentRef.current()
+    }
+    const onSeeked = () => {
+      drawCurrentRef.current()
     }
 
-    drawCurrent()
     v.addEventListener('loadedmetadata', onMediaReady)
     v.addEventListener('loadeddata', onMediaReady)
     v.addEventListener('canplay', onMediaReady)
-    v.addEventListener('seeked', drawCurrent)
+    v.addEventListener('seeked', onSeeked)
 
     let canceled = false
     let rvfcId = 0
@@ -404,14 +409,16 @@ export function Viewer({
       if (typeof v.requestVideoFrameCallback === 'function') {
         const onFrame = () => {
           if (canceled) return
-          drawCurrent()
+          drawCurrentRef.current()
+          paintCaptionRef.current(v.currentTime)
           rvfcId = v.requestVideoFrameCallback!(onFrame)
         }
         rvfcId = v.requestVideoFrameCallback(onFrame)
       } else {
         const tick = () => {
           if (canceled) return
-          drawCurrent()
+          drawCurrentRef.current()
+          paintCaptionRef.current(v.currentTime)
           rafId = requestAnimationFrame(tick)
         }
         rafId = requestAnimationFrame(tick)
@@ -423,10 +430,16 @@ export function Viewer({
       v.removeEventListener('loadedmetadata', onMediaReady)
       v.removeEventListener('loadeddata', onMediaReady)
       v.removeEventListener('canplay', onMediaReady)
-      v.removeEventListener('seeked', drawCurrent)
+      v.removeEventListener('seeked', onSeeked)
       if (rvfcId) v.cancelVideoFrameCallback?.(rvfcId)
       if (rafId) cancelAnimationFrame(rafId)
     }
+  }, [playing, url, video])
+
+  // Redraw static/scrubbed frame whenever visual properties or paused seek position change
+  useEffect(() => {
+    if (playing) return
+    drawCurrentRef.current()
   }, [
     glActive,
     loaded,
@@ -449,7 +462,6 @@ export function Viewer({
     stageBox.w,
     stageBox.h,
     url,
-    video,
   ])
 
   // Dynamic ResizeObserver measuring the exact padded inner stage bounds
@@ -513,13 +525,17 @@ export function Viewer({
     }
   }, [depthModeNeeded])
 
-  useEffect(() => {
-    const c = canvas.current!,
-      ctx = c.getContext('2d')!
+  const paintCaptionRef = useRef<(overrideT?: number) => void>(() => {})
+  paintCaptionRef.current = (overrideT?: number) => {
+    const c = canvas.current
+    if (!c) return
+    const ctx = c.getContext('2d')
+    if (!ctx) return
+    const sampleTime = typeof overrideT === 'number' && Number.isFinite(overrideT) ? overrideT : t
 
     const buildCaptionEdit = () => {
-      if (!previewOverride?.motionPresetId) return { edit: e, sampleT: t }
-      const hasActive = e.words.length > 0 && active(e.words, t) >= 0
+      if (!previewOverride?.motionPresetId) return { edit: e, sampleT: sampleTime }
+      const hasActive = e.words.length > 0 && active(e.words, sampleTime) >= 0
       if (hasActive) {
         return {
           edit: {
@@ -529,10 +545,10 @@ export function Viewer({
             motionPresetOverrides: previewOverride.motionPresetOverrides,
             kinetic: undefined,
           },
-          sampleT: t,
+          sampleT: sampleTime,
         }
       }
-      const baseT = Math.max(0, t - 0.64)
+      const baseT = Math.max(0, sampleTime - 0.64)
       const previewWords = [
         { text: 'Build', start: baseT, end: baseT + 0.32 },
         { text: 'the', start: baseT + 0.32, end: baseT + 0.48 },
@@ -554,47 +570,53 @@ export function Viewer({
       }
     }
 
-    const paint = () => {
-      ctx.clearRect(0, 0, c.width, c.height)
-      const { edit, sampleT } = buildCaptionEdit()
-      const basePreset = edit.captions && !edit.kinetic && edit.motionPresetId
+    ctx.clearRect(0, 0, c.width, c.height)
+    const { edit, sampleT } = buildCaptionEdit()
+    const basePreset =
+      edit.captions && !edit.kinetic && edit.motionPresetId
         ? getMotionPresetById(edit.motionPresetId)
         : null
-      const activeLayout = edit.motionPresetOverrides?.layoutEngine ?? basePreset?.layoutEngine
-      const domIgGooeyActive =
-        activeLayout === 'ig-story-gooey' &&
-        e.words.length > 0 &&
-        !evaluateDepthCaptionState(edit, sampleT).renderBehindSubject
-      if (domIgGooeyActive) {
+    const activeLayout = edit.motionPresetOverrides?.layoutEngine ?? basePreset?.layoutEngine
+    const domIgGooeyActive =
+      activeLayout === 'ig-story-gooey' &&
+      Boolean(edit.captionBg?.enabled) &&
+      edit.captionBg?.mode === 'line' &&
+      edit.captionBg?.style === 'solid' &&
+      (edit.captionBg?.borderWidth ?? 0) === 0 &&
+      e.words.length > 0 &&
+      !evaluateDepthCaptionState(edit, sampleT).renderBehindSubject
+    if (domIgGooeyActive) {
+      return
+    }
+    const depthEval = evaluateDepthCaptionState(edit, sampleT)
+    if (depthEval.renderBehindSubject && !alphaPreview) {
+      const v = video.current
+      const useGlSource = Boolean(glActive && glPainted && glCanvas.current)
+      const source = useGlSource
+        ? glCanvas.current
+        : v && v.readyState >= 2 && v.videoWidth > 0
+          ? v
+          : null
+      if (source) {
+        renderOccludedCaptionFrame({
+          ctx,
+          videoSource: source,
+          placement: useGlSource ? { x: 0, y: 0, dw: w, dh: h } : { x, y, dw, dh },
+          edit,
+          timeSec: sampleT,
+          segmenter: getSharedSubjectSegmenter(),
+          cacheNamespace: `${asset.id}:${useGlSource ? 'gl' : 'raw'}`,
+          skipBackgroundPass: true,
+          paintForegroundCaption: overlay,
+        })
         return
       }
-      const depthEval = evaluateDepthCaptionState(edit, sampleT)
-      if (depthEval.renderBehindSubject && !alphaPreview) {
-        const v = video.current
-        const useGlSource = Boolean(glActive && glPainted && glCanvas.current)
-        const source = useGlSource
-          ? glCanvas.current
-          : v && v.readyState >= 2 && v.videoWidth > 0
-            ? v
-            : null
-        if (source) {
-          renderOccludedCaptionFrame({
-            ctx,
-            videoSource: source,
-            placement: useGlSource ? { x: 0, y: 0, dw: w, dh: h } : { x, y, dw, dh },
-            edit,
-            timeSec: sampleT,
-            segmenter: getSharedSubjectSegmenter(),
-            cacheNamespace: `${asset.id}:${useGlSource ? 'gl' : 'raw'}`,
-            skipBackgroundPass: true,
-            paintForegroundCaption: overlay,
-          })
-          return
-        }
-      }
-      overlay(ctx, edit, sampleT)
     }
-    paint()
+    overlay(ctx, edit, sampleT)
+  }
+
+  useEffect(() => {
+    paintCaptionRef.current()
     if (e.words.length || e.title || previewOverride?.motionPresetId) {
       let canceled = false
       const loaders: Promise<unknown>[] = [loadAllCaptionFonts(document.fonts, '/runtime/'), document.fonts.ready]
@@ -607,7 +629,7 @@ export function Viewer({
       Promise.all(loaders)
         .then(() => document.fonts.ready)
         .then(() => {
-          if (!canceled) paint()
+          if (!canceled) paintCaptionRef.current()
         })
       return () => {
         canceled = true

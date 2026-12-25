@@ -1,9 +1,11 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { List, X } from '@phosphor-icons/react'
 import { QlipixLogo } from './QlipixLogo'
+import { prefersReducedMotion } from '../lib/motion/tokens'
+import { navigateWithTransition, spawnButtonRipple } from '../lib/motion/viewTransition'
 
 const NAV_LINKS = [
   { href: '/#features', label: 'Features' },
@@ -13,8 +15,9 @@ const NAV_LINKS = [
   { href: '/pricing', label: 'Pricing' },
 ] as const
 
-export function SiteHeader() {
+export function SiteHeader({ choreo = false }: { choreo?: boolean } = {}) {
   const pathname = usePathname() || '/'
+  const router = useRouter()
   const [scrolled, setScrolled] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -44,9 +47,16 @@ export function SiteHeader() {
       ? false
       : pathname === href || pathname === `${href}/` || pathname.startsWith(`${href}/`)
 
+  const handleOpenEditor = (ev: React.MouseEvent<HTMLAnchorElement>) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
+    ev.preventDefault()
+    setMobileOpen(false)
+    navigateWithTransition(router, '/editor')
+  }
+
   return (
     <>
-      <header className={`site-header${scrolled ? ' is-scrolled' : ''}`}>
+      <header className={`site-header${scrolled ? ' is-scrolled' : ''}${choreo ? ' ql-choreo-nav' : ''}`}>
         <div className="site-header-inner">
           <Link href="/" className="site-header-brand" aria-label="Qlipix home">
             <QlipixLogo size={22} />
@@ -65,7 +75,12 @@ export function SiteHeader() {
           </nav>
 
           <div className="site-header-right">
-            <Link href="/editor" className="ql-pill-cta">
+            <Link
+              href="/editor"
+              className="ql-pill-cta"
+              onPointerDown={(ev) => spawnButtonRipple(ev.currentTarget, ev.clientX, ev.clientY)}
+              onClick={handleOpenEditor}
+            >
               Open Editor
             </Link>
             <button
@@ -119,7 +134,8 @@ export function SiteHeader() {
           <Link
             href="/editor"
             className="ql-pill-cta lg"
-            onClick={() => setMobileOpen(false)}
+            onPointerDown={(ev) => spawnButtonRipple(ev.currentTarget, ev.clientX, ev.clientY)}
+            onClick={handleOpenEditor}
           >
             Open Editor
           </Link>
@@ -158,9 +174,11 @@ export function SiteFooter() {
 export function Reveal({
   children,
   className = '',
+  delayMs = 0,
 }: {
   children: React.ReactNode
   className?: string
+  delayMs?: number
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
@@ -168,7 +186,7 @@ export function Reveal({
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    if (typeof IntersectionObserver === 'undefined') {
+    if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
       setVisible(true)
       return
     }
@@ -179,14 +197,18 @@ export function Reveal({
           observer.disconnect()
         }
       },
-      { rootMargin: '0px 0px -48px 0px', threshold: 0.05 },
+      { rootMargin: '0px 0px -48px 0px', threshold: 0.06 },
     )
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
 
   return (
-    <div ref={ref} className={`ql-reveal${visible ? ' is-visible' : ''}${className ? ` ${className}` : ''}`}>
+    <div
+      ref={ref}
+      style={delayMs > 0 ? { transitionDelay: `${delayMs}ms` } : undefined}
+      className={`ql-reveal${visible ? ' is-visible' : ''}${className ? ` ${className}` : ''}`}
+    >
       {children}
     </div>
   )

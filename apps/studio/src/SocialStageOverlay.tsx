@@ -52,6 +52,14 @@ function getActiveIgGooeyModel(
     : e
 
   if (!effectiveEdit.captions || effectiveEdit.kinetic || !effectiveEdit.motionPresetId) return null
+  if (
+    !effectiveEdit.captionBg?.enabled ||
+    effectiveEdit.captionBg.mode !== 'line' ||
+    effectiveEdit.captionBg.style !== 'solid' ||
+    (effectiveEdit.captionBg.borderWidth ?? 0) > 0
+  ) {
+    return null
+  }
   const basePreset = getMotionPresetById(effectiveEdit.motionPresetId)
   if (!basePreset) return null
   const layoutEngine = effectiveEdit.motionPresetOverrides?.layoutEngine ?? basePreset.layoutEngine

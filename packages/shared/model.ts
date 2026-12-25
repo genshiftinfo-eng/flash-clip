@@ -287,6 +287,35 @@ export type CaptionExtras = {
   deletedWordIndices: number[]
 }
 
+export type CaptionBgMode = 'phrase' | 'line' | 'word'
+export type CaptionBgStyle = 'solid' | 'glass' | 'outline' | 'brutalist'
+
+export type CaptionBackground = {
+  enabled: boolean
+  mode: CaptionBgMode
+  style: CaptionBgStyle
+  color: string
+  opacity: number
+  paddingX: number
+  paddingY: number
+  radius: number
+  borderWidth: number
+  borderColor: string
+}
+
+export const DEFAULT_CAPTION_BG: CaptionBackground = {
+  enabled: false,
+  mode: 'phrase',
+  style: 'solid',
+  color: '#09090B',
+  opacity: 0.78,
+  paddingX: 0.42,
+  paddingY: 0.22,
+  radius: 0.24,
+  borderWidth: 0,
+  borderColor: '#FFFFFF',
+}
+
 export type AspectSafeZone = 'none' | 'tiktok' | 'reels' | 'shorts'
 
 export type SerializedSocialComment = {
@@ -434,6 +463,7 @@ export type Edit = {
   visuals?: VisualEffects
   audioFx?: AudioStudioFx
   captionExtras?: CaptionExtras
+  captionBg?: CaptionBackground
   safeZone?: AspectSafeZone
   socialOverlays?: SerializedSocialOverlayClip[]
   multiTrackAudio?: SerializedMultiTrackAudio
@@ -687,6 +717,20 @@ export const projectSchema = z.object({
   visuals: z.any().optional(),
   audioFx: z.any().optional(),
   captionExtras: z.any().optional(),
+  captionBg: z
+    .object({
+      enabled: z.boolean().default(false),
+      mode: z.enum(['phrase', 'line', 'word']).default('phrase'),
+      style: z.enum(['solid', 'glass', 'outline', 'brutalist']).default('solid'),
+      color: z.string().default('#09090B'),
+      opacity: z.number().min(0).max(1).default(0.78),
+      paddingX: z.number().min(0).max(1.8).default(0.42),
+      paddingY: z.number().min(0).max(1.4).default(0.22),
+      radius: z.number().min(0).max(1.4).default(0.24),
+      borderWidth: z.number().min(0).max(8).default(0),
+      borderColor: z.string().default('#FFFFFF'),
+    })
+    .optional(),
   safeZone: z.enum(['none', 'tiktok', 'reels', 'shorts']).optional(),
   socialOverlays: z.array(z.any()).optional(),
   multiTrackAudio: z.any().optional(),

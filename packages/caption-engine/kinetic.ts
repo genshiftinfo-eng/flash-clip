@@ -1,5 +1,17 @@
 import { build as buildSubsrt, detect as detectSubsrt, parse as parseSubsrt } from 'subsrt-ts'
-import { clamp, type KineticPresetId, type KineticStyle, type Range, type Word } from '../shared/model'
+import {
+  clamp,
+  type CaptionBackground,
+  type KineticPresetId,
+  type KineticStyle,
+  type Range,
+  type Word,
+} from '../shared/model'
+import {
+  needsDarkInkOnCaptionBg,
+  paintCaptionBgCentered,
+  resolveCaptionBg,
+} from './background'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -259,8 +271,10 @@ export function renderKineticPhrase(
   size: number,
   position: number,
   fontOverride?: string,
+  captionBg?: CaptionBackground,
 ) {
   if (kinetic.preset === 'none' || !texts.length) return
+  const bg = resolveCaptionBg(captionBg)
   const w = ctx.canvas.width
   const h = ctx.canvas.height
   const rtl = texts.some((x) => /[\u0600-\u08ff]/.test(x))
@@ -299,11 +313,8 @@ export function renderKineticPhrase(
   ctx.translate(w / 2, clamp((position * h) / 100, safeMargin, h - safeMargin))
   ctx.scale(fitScale, fitScale)
 
-  if (kinetic.preset === 'typewriter-beam') {
-    ctx.fillStyle = '#090909e0'
-    ctx.beginPath()
-    ctx.roundRect(-totalWidth / 2 - px * 0.42, -rowHeight / 2, totalWidth + px * 0.84, rowHeight, px * 0.14)
-    ctx.fill()
+  if (bg.enabled && (bg.mode === 'phrase' || bg.mode === 'line')) {
+    paintCaptionBgCentered(ctx, 0, 0, totalWidth, rowHeight * 0.82, px, bg)
   }
 
   let cursorX = -totalWidth / 2
@@ -332,16 +343,12 @@ export function renderKineticPhrase(
     ctx.globalAlpha = clamp(m.opacity, 0, 1)
 
     const isHot = i === activeIndex
+    const wordHasBg = bg.enabled && (bg.mode !== 'word' || isHot)
+    const darkInk = wordHasBg && needsDarkInkOnCaptionBg(bg)
 
-    // Karaoke active highlight pill
-    if (m.pillAlpha > 0.01) {
-      ctx.save()
-      ctx.globalAlpha = m.pillAlpha
-      ctx.fillStyle = kinetic.accentColor
-      ctx.beginPath()
-      ctx.roundRect(-bw / 2 - px * 0.24, -rowHeight * 0.46, bw + px * 0.48, rowHeight * 0.92, px * 0.2)
-      ctx.fill()
-      ctx.restore()
+    // User-enabled active word background
+    if (bg.enabled && bg.mode === 'word' && isHot) {
+      paintCaptionBgCentered(ctx, 0, 0, bw, rowHeight * 0.82, px, bg)
     }
 
     const renderedWord =
@@ -354,7 +361,7 @@ export function renderKineticPhrase(
       ctx.shadowColor = kinetic.accentColor
       ctx.shadowBlur = px * 0.36 * m.glowFactor * fitScale
       ctx.shadowOffsetY = 0
-    } else if (m.pillAlpha < 0.5) {
+    } else if (!darkInk) {
       ctx.shadowColor = '#000000cc'
       ctx.shadowBlur = px * 0.14 * fitScale
       ctx.shadowOffsetY = px * 0.05 * fitScale
@@ -367,15 +374,15 @@ export function renderKineticPhrase(
     }
 
     // Crisp outline stroke (aligned identically to foreground fill)
-    if (kinetic.strokeWidth > 0 && m.pillAlpha < 0.5 && !isTypewriter) {
+    if (kinetic.strokeWidth > 0 && !darkInk) {
       ctx.strokeStyle = kinetic.strokeColor
       ctx.lineWidth = px * kinetic.strokeWidth
       ctx.strokeText(renderedWord, drawX, 0)
     }
 
     // Foreground fill
-    if (m.pillAlpha >= 0.5) {
-      ctx.fillStyle = isLightHex(kinetic.accentColor) ? '#090909' : '#FFFFFF'
+    if (darkInk) {
+      ctx.fillStyle = isHot && !isLightHex(kinetic.accentColor) ? kinetic.accentColor : '#09090B'
     } else if (isHot && !isTypewriter) {
       ctx.fillStyle = kinetic.accentColor
     } else {
@@ -386,7 +393,7 @@ export function renderKineticPhrase(
     if (isTypewriter && isHot) {
       const partialW = ctx.measureText(renderedWord).width
       ctx.shadowBlur = 0
-      ctx.fillStyle = kinetic.accentColor
+      ctx.fillStyle = darkInk && isLightHex(kinetic.accentColor) ? '#09090B' : kinetic.accentColor
       ctx.fillRect(drawX + partialW + px * 0.06, -px * 0.46, Math.max(2, px * 0.09), px * 0.92)
     }
 
@@ -394,7 +401,7 @@ export function renderKineticPhrase(
     if (m.underlineProgress > 0.01) {
       const barW = bw * clamp(m.underlineProgress, 0, 1)
       ctx.shadowBlur = 0
-      ctx.fillStyle = kinetic.accentColor
+      ctx.fillStyle = darkInk && isLightHex(kinetic.accentColor) ? '#09090B' : kinetic.accentColor
       ctx.beginPath()
       ctx.roundRect(-bw / 2, px * 0.54, barW, Math.max(2, px * 0.09), px * 0.04)
       ctx.fill()

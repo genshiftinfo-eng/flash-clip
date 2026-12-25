@@ -14,8 +14,9 @@ import {
 } from '../../../packages/caption-engine'
 import { registerFontBuffer, sanitizeFontFamily } from '../../../packages/caption-engine/customFonts'
 import { store } from '../../../packages/storage'
-import type { KineticStyle } from '../../../packages/shared/model'
+import type { CaptionBackground, KineticStyle } from '../../../packages/shared/model'
 import { Icon, Select, Slider, type Controls } from './common'
+import { CaptionBgControls } from './components/CaptionBgControls'
 
 const CLEAN_KINETIC_NAMES: Record<string, string> = {
   'spring-pop': 'Pop',
@@ -30,11 +31,13 @@ const KineticCard = memo(function KineticCard({
   meta,
   thumb,
   selected,
+  captionBg,
   onSelect,
 }: {
   meta: KineticPresetMeta
   thumb: string
   selected: boolean
+  captionBg?: CaptionBackground
   onSelect: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -53,7 +56,7 @@ const KineticCard = memo(function KineticCard({
       const wordDur = 0.55
       const idx = Math.floor(tSec / wordDur) % words.length
       const elapsed = tSec % wordDur
-      renderKineticPhrase(ctx, words, idx, elapsed, elapsed / wordDur, sample, 2.05, 52)
+      renderKineticPhrase(ctx, words, idx, elapsed, elapsed / wordDur, sample, 2.05, 52, undefined, captionBg)
     }
 
     drawAt(0.68)
@@ -71,7 +74,7 @@ const KineticCard = memo(function KineticCard({
       stopped = true
       clearInterval(timer)
     }
-  }, [meta.id, hovered])
+  }, [meta.id, hovered, captionBg])
 
   return (
     <button
@@ -193,6 +196,7 @@ export function KineticPanel({ c }: { c: Controls }) {
               meta={meta}
               thumb={asset.info.thumbs[(idx * 4 + 2) % Math.max(1, asset.info.thumbs.length)] || '/lunar.jpg'}
               selected={kinetic.preset === meta.id}
+              captionBg={e.captionBg}
               onSelect={() => selectPreset(meta.id)}
             />
           ))}
@@ -211,6 +215,7 @@ export function KineticPanel({ c }: { c: Controls }) {
                 size: 1.1,
                 position: 76,
                 phraseLength: 3,
+                captionBg: undefined,
                 kinetic: createKineticPreset(preset),
               })
             }}
@@ -366,6 +371,8 @@ export function KineticPanel({ c }: { c: Controls }) {
           </button>
         </div>
       </div>
+
+      <CaptionBgControls value={e.captionBg} onChange={set} />
 
       <div className="panel-section">
         <div className="row">

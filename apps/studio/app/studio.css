@@ -10542,3 +10542,925 @@ input[type='range'],
 .transcription-popover-cancel:hover {
   color: var(--text-primary);
 }
+
+/* Optional Caption Background Controls */
+.caption-bg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.caption-bg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.caption-bg-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.caption-bg-state {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.caption-bg-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.caption-bg-controls > div > label,
+.caption-bg-color-head label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.caption-bg-mode-tabs {
+  width: 100%;
+}
+.caption-bg-color-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.caption-bg-color-head label {
+  margin-bottom: 6px;
+}
+.caption-bg-hex {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.caption-bg-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.caption-bg-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--border-interactive);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 120ms ease;
+}
+.caption-bg-swatch:hover {
+  transform: scale(1.06);
+}
+.caption-bg-swatch.is-active {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: 2px;
+}
+.caption-bg-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-interactive);
+  background: var(--bg-control);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  margin: 0 !important;
+}
+.caption-bg-picker:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+.caption-bg-picker input[type='color'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+.caption-bg-reset {
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   Qlipix Unified Motion Design System & Interactive Fluid Hero
+   ========================================================================== */
+@property --ql-sweep-progress {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
+@property --ql-origin-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+
+:root {
+  --motion-dur-immediate: 80ms;
+  --motion-dur-hover: 120ms;
+  --motion-dur-micro: 180ms;
+  --motion-dur-standard: 240ms;
+  --motion-dur-transform: 320ms;
+  --motion-dur-page: 450ms;
+  --motion-dur-entrance: 600ms;
+  --motion-dur-ambient: 28s;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-entrance: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Native View Transition API — calm workspace continuity */
+@supports (view-transition-name: root) {
+  ::view-transition-old(root) {
+    animation: qlVtOut 260ms var(--ease-exit) both;
+  }
+  ::view-transition-new(root) {
+    animation: qlVtIn 360ms var(--ease-entrance) both;
+  }
+}
+
+@keyframes qlVtOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+}
+
+@keyframes qlVtIn {
+  from {
+    opacity: 0;
+    transform: scale(1.006);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Interactive Fluid Hero Backdrop (Homepage only — zero effect inside /editor) */
+.ql-wave-interactive {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.ql-wave-foreground {
+  position: relative;
+  z-index: 2;
+}
+
+.ql-fluid-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  animation: qlBgEnter var(--motion-dur-entrance) var(--ease-entrance) both;
+}
+
+.ql-fluid-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Essential CSS fallback: calm 28s ambient blue wave drift when WebGL/2D is off */
+.ql-fluid-quality-essential {
+  background:
+    radial-gradient(ellipse 90% 56% at 50% -6%, rgba(125, 172, 252, 0.54) 0%, rgba(141, 181, 253, 0.32) 38%, rgba(178, 206, 255, 0.14) 66%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 68% 42% at 14% 12%, rgba(158, 192, 238, 0.40) 0%, rgba(187, 212, 243, 0.14) 55%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 66% 42% at 86% 10%, rgba(141, 181, 253, 0.34) 0%, rgba(178, 206, 255, 0.12) 55%, rgba(255, 255, 255, 0) 100%),
+    #ffffff;
+  background-size: 112% 112%;
+  animation:
+    qlBgEnter var(--motion-dur-entrance) var(--ease-entrance) both,
+    qlAmbientDrift var(--motion-dur-ambient) ease-in-out infinite alternate;
+}
+
+@keyframes qlBgEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes qlAmbientDrift {
+  0% {
+    background-position: 48% 0%;
+  }
+  50% {
+    background-position: 53% 4%;
+  }
+  100% {
+    background-position: 47% 2%;
+  }
+}
+
+/* Coordinated Homepage Entrance Choreography */
+@keyframes qlChoreoEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ql-choreo-nav {
+  animation: qlChoreoEnter 350ms var(--ease-entrance) 0ms both;
+}
+
+.ql-choreo-tagline {
+  animation: qlChoreoEnter 350ms var(--ease-entrance) 30ms both;
+}
+
+.ql-choreo-heading {
+  animation: qlChoreoEnter 450ms var(--ease-entrance) 60ms both;
+}
+
+.ql-choreo-input {
+  animation: qlChoreoEnter 450ms var(--ease-entrance) 100ms both;
+}
+
+.ql-choreo-actions {
+  animation: qlChoreoEnter 350ms var(--ease-entrance) 140ms both;
+}
+
+.ql-choreo-templates {
+  animation: qlChoreoEnter 400ms var(--ease-entrance) 180ms both;
+}
+
+/* Viewport-Aware One-Shot Scroll Reveal (Compositor-Only) */
+.ql-reveal {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  transition:
+    opacity 440ms var(--ease-entrance),
+    transform 440ms var(--ease-entrance);
+  will-change: opacity, transform;
+}
+
+.ql-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  will-change: auto;
+}
+
+/* ==========================================================================
+   Google AI Studio-Inspired Link Input + Synchronized Perimeter Illumination
+   ========================================================================== */
+.ql-entry-shell {
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+}
+
+.ql-entry-bar {
+  position: relative;
+  display: block;
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(25, 31, 40, 0.10);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px -10px rgba(74, 126, 214, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: text;
+  --ql-origin-angle: 0deg;
+  transition:
+    background-color var(--motion-dur-standard) var(--ease-standard),
+    border-color var(--motion-dur-standard) var(--ease-standard),
+    box-shadow var(--motion-dur-transform) var(--ease-emphasized),
+    transform var(--motion-dur-hover) var(--ease-standard);
+}
+
+.ql-entry-bar:hover {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(125, 172, 252, 0.44);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 12px 28px -10px rgba(125, 172, 252, 0.28);
+  transform: translateY(-0.5px);
+}
+
+.ql-entry-bar.is-focused,
+.ql-entry-bar:focus-within {
+  background: #ffffff;
+  border-color: rgba(125, 172, 252, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(141, 181, 253, 0.16),
+    0 14px 34px -10px rgba(100, 152, 246, 0.34);
+  transform: translateY(-0.5px);
+}
+
+.ql-entry-bar.is-typing {
+  border-color: rgba(102, 154, 248, 0.84);
+  box-shadow:
+    0 0 0 3.5px rgba(141, 181, 253, 0.20),
+    0 16px 36px -10px rgba(100, 152, 246, 0.38);
+}
+
+.ql-entry-bar.is-drag {
+  background: #ffffff;
+  border-color: rgba(92, 146, 245, 0.92);
+  box-shadow:
+    0 0 0 4px rgba(125, 172, 252, 0.24),
+    0 18px 40px -10px rgba(100, 152, 246, 0.44);
+  transform: translateY(-1px);
+}
+
+.ql-entry-bar.is-valid {
+  border-color: rgba(46, 134, 96, 0.46);
+}
+
+.ql-entry-bar.is-invalid {
+  border-color: rgba(198, 54, 54, 0.54);
+  box-shadow:
+    0 0 0 3px rgba(198, 54, 54, 0.10),
+    0 10px 24px -12px rgba(198, 54, 54, 0.18);
+}
+
+/* Masked illuminated blue perimeter ring */
+.ql-entry-perimeter {
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 15px;
+  padding: 1.75px;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(
+    from var(--ql-origin-angle),
+    rgba(92, 148, 248, 0.95) 0%,
+    rgba(141, 181, 253, 0.92) var(--ql-sweep-progress),
+    rgba(178, 206, 255, 0.32) calc(var(--ql-sweep-progress) + 12%),
+    rgba(141, 181, 253, 0) calc(var(--ql-sweep-progress) + 26%),
+    rgba(141, 181, 253, 0) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition: opacity var(--motion-dur-standard) var(--ease-standard);
+}
+
+.ql-entry-bar.is-sweeping .ql-entry-perimeter {
+  opacity: 1;
+  animation: qlPerimeterSweep 520ms var(--ease-emphasized) forwards;
+}
+
+.ql-entry-bar.is-drag .ql-entry-perimeter {
+  opacity: 1;
+  --ql-sweep-progress: 100%;
+  background: conic-gradient(
+    from var(--ql-origin-angle),
+    rgba(82, 140, 246, 0.95),
+    rgba(141, 181, 253, 0.85),
+    rgba(178, 206, 255, 0.9),
+    rgba(82, 140, 246, 0.95)
+  );
+}
+
+@keyframes qlPerimeterSweep {
+  0% {
+    --ql-sweep-progress: 0%;
+    opacity: 0.96;
+  }
+  72% {
+    --ql-sweep-progress: 100%;
+    opacity: 0.96;
+  }
+  100% {
+    --ql-sweep-progress: 100%;
+    opacity: 0.32;
+  }
+}
+
+/* Soft exterior illumination spreading gently into the hero background */
+.ql-entry-glow {
+  position: absolute;
+  inset: -14px -18px;
+  border-radius: 26px;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 82% 72% at 50% 50%,
+    rgba(125, 172, 252, 0.24) 0%,
+    rgba(141, 181, 253, 0.08) 54%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transition: opacity var(--motion-dur-transform) var(--ease-standard);
+}
+
+.ql-entry-bar.is-focused .ql-entry-glow,
+.ql-entry-bar:focus-within .ql-entry-glow {
+  opacity: 0.88;
+}
+
+.ql-entry-bar.is-drag .ql-entry-glow {
+  opacity: 1;
+}
+
+.ql-entry-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 6px 6px 14px;
+}
+
+.ql-entry-leading-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  transition: color var(--motion-dur-micro) var(--ease-standard);
+}
+
+.ql-entry-bar.is-focused .ql-entry-leading-icon {
+  color: #4f85e6;
+}
+
+.ql-entry-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: 15px;
+  color: var(--ink-primary);
+}
+
+.ql-entry-bar input:focus-visible {
+  outline: none;
+}
+
+.ql-entry-bar input::placeholder {
+  color: var(--ink-muted);
+}
+
+.ql-entry-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 0 6px;
+  animation: qlChoreoEnter 180ms var(--ease-entrance) both;
+}
+
+.ql-entry-platform.is-direct {
+  color: #1e7a52;
+}
+
+.ql-entry-drop-state,
+.ql-entry-file-state {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  animation: qlChoreoEnter 180ms var(--ease-entrance) both;
+}
+
+.ql-entry-drop-icon {
+  color: #3f78e0;
+  flex-shrink: 0;
+}
+
+.ql-entry-drop-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ql-entry-drop-copy strong {
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.ql-entry-drop-sub {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ql-entry-file-state {
+  color: var(--ink-primary);
+  font-size: 14px;
+}
+
+.ql-entry-file-name {
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ql-entry-file-size {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+/* Black Open Button & Open Editor CTA — Tactile Ripple + Press Spring */
+.ql-entry-open,
+.ql-pill-cta {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.ql-entry-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 82px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 9px;
+  background: var(--ink-primary);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition:
+    background-color var(--motion-dur-hover) var(--ease-standard),
+    box-shadow var(--motion-dur-hover) var(--ease-standard),
+    transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.ql-entry-open:hover:not(:disabled) {
+  background: #22262c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 12px -4px rgba(15, 23, 42, 0.34);
+}
+
+.ql-entry-open:active:not(:disabled) {
+  transform: scale(0.98);
+  transition-duration: var(--motion-dur-immediate);
+}
+
+.ql-entry-open.is-busy {
+  opacity: 0.92;
+  cursor: wait;
+}
+
+.ql-pill-cta {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition:
+    background-color var(--motion-dur-hover) var(--ease-standard),
+    box-shadow var(--motion-dur-hover) var(--ease-standard),
+    transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.ql-pill-cta:hover {
+  background: #23272e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 6px 16px -6px rgba(15, 23, 42, 0.32);
+}
+
+.ql-pill-cta:active {
+  transform: scale(0.98);
+  transition-duration: var(--motion-dur-immediate);
+}
+
+.ql-btn-ripple {
+  position: absolute;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.26) 0%, rgba(141, 181, 253, 0.12) 55%, rgba(255, 255, 255, 0) 100%);
+  transform: scale(0);
+  opacity: 0.9;
+  pointer-events: none;
+  animation: qlBtnRipple 460ms var(--ease-entrance) forwards;
+}
+
+@keyframes qlBtnRipple {
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.ql-spin {
+  animation: qlSpin 780ms linear infinite;
+}
+
+@keyframes qlSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Validation & Feedback Region (Reserved Min-Height to Prevent Layout Shift) */
+.ql-entry-feedback {
+  min-height: 24px;
+  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+}
+
+.ql-entry-msg {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  animation: qlChoreoEnter 200ms var(--ease-entrance) both;
+}
+
+.ql-entry-msg.is-error {
+  color: #b92c2c;
+}
+
+.ql-entry-msg.is-info {
+  color: var(--ink-secondary);
+}
+
+.ql-entry-msg.is-valid {
+  color: #1e7a52;
+}
+
+.ql-entry-msg-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  color: var(--ink-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: opacity var(--motion-dur-hover) var(--ease-standard);
+}
+
+.ql-entry-msg-action:hover {
+  opacity: 0.72;
+}
+
+/* ==========================================================================
+   Restrained Platform-Wide Microinteractions
+   ========================================================================== */
+.site-header-link {
+  position: relative;
+  padding: 4px 0;
+  transition: color var(--motion-dur-hover) var(--ease-standard);
+}
+
+.site-header-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.6);
+  transform-origin: center;
+  transition:
+    opacity var(--motion-dur-micro) var(--ease-standard),
+    transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.site-header-link:hover::after,
+.site-header-link.is-active::after {
+  opacity: 0.55;
+  transform: scaleX(1);
+}
+
+.ql-quick-btn {
+  transition:
+    color var(--motion-dur-hover) var(--ease-standard),
+    background-color var(--motion-dur-hover) var(--ease-standard),
+    transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.ql-quick-btn svg {
+  transition: transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.ql-quick-btn:hover {
+  color: var(--ink-primary);
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.ql-quick-btn:hover svg {
+  transform: translateY(-1px);
+}
+
+.ql-quick-btn:active {
+  transform: scale(0.985);
+}
+
+.ql-all-link svg,
+.ql-try-link svg {
+  transition: transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.ql-all-link:hover svg,
+.ql-try-link:hover svg {
+  transform: translateX(3px);
+}
+
+/* Template Tiles: Authentic Hover Preview + Selection Feedback */
+.ql-template-tile-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  text-align: left;
+  transition: transform var(--motion-dur-micro) var(--ease-emphasized);
+}
+
+.ql-template-tile-btn:active {
+  transform: scale(0.985);
+}
+
+.ql-template-tile.is-previewing .ql-template-art {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -14px rgba(15, 23, 42, 0.38);
+}
+
+.ql-template-tile.is-selected .ql-template-art {
+  box-shadow: 0 0 0 2px #5e94f6, 0 12px 24px -12px rgba(74, 126, 214, 0.36);
+}
+
+.ql-template-art {
+  transition:
+    transform var(--motion-dur-standard) var(--ease-emphasized),
+    box-shadow var(--motion-dur-standard) var(--ease-standard);
+}
+
+.ql-template-art img {
+  transition: transform 360ms var(--ease-emphasized), filter var(--motion-dur-standard) var(--ease-standard);
+}
+
+.ql-template-tile.is-previewing .ql-template-art img {
+  transform: scale(1.03);
+  filter: brightness(0.74) contrast(1.06);
+}
+
+/* Feature Tabs, Filter Tabs, Project Cards & Tool Cards */
+.ql-pillar-tab,
+.ql-filter-btn {
+  transition:
+    color var(--motion-dur-hover) var(--ease-standard),
+    background-color var(--motion-dur-hover) var(--ease-standard),
+    border-color var(--motion-dur-hover) var(--ease-standard),
+    transform var(--motion-dur-immediate) var(--ease-standard);
+}
+
+.ql-pillar-tab:active,
+.ql-filter-btn:active {
+  transform: scale(0.985);
+}
+
+.ql-project-card,
+.ql-tool-card {
+  transition:
+    transform var(--motion-dur-standard) var(--ease-emphasized),
+    border-color var(--motion-dur-hover) var(--ease-standard),
+    box-shadow var(--motion-dur-standard) var(--ease-standard);
+}
+
+.ql-project-card:hover,
+.ql-tool-card:hover {
+  transform: translateY(-2px);
+}
+
+/* ==========================================================================
+   Accessibility & Prefers-Reduced-Motion Safeguard
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  .ql-fluid-backdrop,
+  .ql-fluid-quality-essential,
+  .ql-choreo-nav,
+  .ql-choreo-tagline,
+  .ql-choreo-heading,
+  .ql-choreo-input,
+  .ql-choreo-actions,
+  .ql-choreo-templates,
+  .ql-entry-perimeter,
+  .ql-btn-ripple,
+  .ql-spin,
+  .ql-entry-msg,
+  .ql-entry-platform,
+  .ql-entry-drop-state,
+  .ql-entry-file-state {
+    animation: none !important;
+  }
+
+  .ql-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .ql-entry-bar,
+  .ql-entry-open,
+  .ql-pill-cta,
+  .ql-quick-btn,
+  .ql-template-tile-btn,
+  .ql-template-art,
+  .ql-template-art img,
+  .ql-project-card,
+  .ql-tool-card,
+  .site-header-link::after,
+  .ql-all-link svg,
+  .ql-try-link svg {
+    transition-duration: 0.01ms !important;
+  }
+
+  .ql-entry-bar:hover,
+  .ql-entry-bar.is-focused,
+  .ql-entry-bar.is-drag,
+  .ql-template-tile.is-previewing .ql-template-art,
+  .ql-template-tile.is-previewing .ql-template-art img,
+  .ql-project-card:hover,
+  .ql-tool-card:hover {
+    transform: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .ql-entry-inner {
+    padding: 5px 5px 5px 12px;
+    min-height: 48px;
+  }
+  .ql-entry-open {
+    min-width: 72px;
+    height: 38px;
+    padding: 0 14px;
+  }
+  .ql-entry-drop-sub {
+    display: none;
+  }
+}
+

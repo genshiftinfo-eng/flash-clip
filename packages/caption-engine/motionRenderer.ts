@@ -17,6 +17,13 @@ import {
   renderSpatial4Corner,
   renderSwissBento,
 } from './viralLayouts'
+import {
+  isLightBgColor,
+  needsDarkInkOnCaptionBg,
+  paintCaptionBgCentered,
+  paintCaptionBgPadded,
+  resolveCaptionBg,
+} from './background'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -205,6 +212,7 @@ function paintStyledWord(
   scaleFactor: number,
   align: 'center' | 'left' = 'center',
   overrideColor?: string | CanvasGradient,
+  hasOpaqueBg = false,
 ) {
   const pal = preset.palette
   const mat = preset.surfaceMaterial
@@ -219,8 +227,8 @@ function paintStyledWord(
   ctx.lineCap = 'round'
   ctx.miterLimit = 2
 
-  // Pass 1 & 2: Two-pass layered elevation shadows (skipped on pure difference blend)
-  if (!useDifference && mat !== 'brutalist-hard-card') {
+  // Pass 1 & 2: Two-pass layered elevation shadows (skipped on pure difference blend or opaque user bg)
+  if (!useDifference && !hasOpaqueBg) {
     const s = Math.max(0.45, scaleFactor)
     // Ambient soft elevation pass
     ctx.save()
@@ -255,7 +263,7 @@ function paintStyledWord(
     ctx.strokeStyle = pal.strokeInner
     ctx.lineWidth = Math.max(1.5, spec.px * 0.095)
     drawTrackedText(ctx, spec.display, 0, 0, spec.trackingPx, 'stroke', align)
-  } else if (!useDifference && mat !== 'brutalist-hard-card' && mat !== 'gooey-merged-pill') {
+  } else if (!useDifference && !hasOpaqueBg) {
     // Clean anti-halo perimeter stroke behind fill
     ctx.shadowColor = 'transparent'
     ctx.strokeStyle = pal.strokeOuter
@@ -342,165 +350,30 @@ function drawHandDrawnUnderline(
   ctx.restore()
 }
 
-function drawSurfaceBackdrop(
+function drawUserCaptionBackdrop(
   ctx: Context,
   lines: LineLayout[],
-  preset: CaptionPresetConfig,
+  bg: ReturnType<typeof resolveCaptionBg>,
   basePx: number,
   alignLeft: boolean,
 ) {
-  const mat = preset.surfaceMaterial
-  const pal = preset.palette
-  if (!lines.length || mat === 'double-sticker-stroke' || mat === 'blend-difference') return
+  if (!bg.enabled || !lines.length || bg.mode === 'word') return
 
-  const padX = basePx * 0.44
-  const padY = basePx * 0.24
-  const maxW = Math.max(...lines.map((l) => l.width))
-  const topY = lines[0].y - lines[0].height / 2 - padY
-  const bottomY = lines[lines.length - 1].y + lines[lines.length - 1].height / 2 + padY
-  const boxH = bottomY - topY
-  const boxW = maxW + padX * 2
-  const boxX = alignLeft ? -padX : -boxW / 2
-  const r = mat === 'brutalist-hard-card' ? Math.max(3, basePx * 0.07) : basePx * 0.26
-
-  ctx.save()
-  if (mat === 'frosted-glass-specular') {
-    // Ambient elevation drop shadow + frosted obsidian glass base
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'
-    ctx.shadowOffsetY = Math.max(8, basePx * 0.18)
-    ctx.shadowBlur = Math.max(18, basePx * 0.46)
-    const grad = ctx.createLinearGradient(0, topY, 0, bottomY)
-    grad.addColorStop(0, pal.pillSurface)
-    grad.addColorStop(1, 'rgba(10, 11, 16, 0.84)')
-    ctx.fillStyle = grad
-    ctx.beginPath()
-    ctx.roundRect(boxX, topY, boxW, boxH, r)
-    ctx.fill()
-    ctx.restore()
-
-    // Upper specular frosted sheen band (simulates studio glass refraction)
-    ctx.save()
-    ctx.beginPath()
-    ctx.roundRect(boxX, topY, boxW, boxH, r)
-    ctx.clip()
-    const sheen = ctx.createLinearGradient(0, topY, 0, topY + boxH * 0.44)
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.11)')
-    sheen.addColorStop(0.6, 'rgba(255, 255, 255, 0.025)')
-    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)')
-    ctx.fillStyle = sheen
-    ctx.fillRect(boxX, topY, boxW, boxH * 0.44)
-    ctx.restore()
-
-    // Crisp hairline perimeter + 1px top specular border (`rgba(255,255,255,0.28)`)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)'
-    ctx.lineWidth = 1.15
-    ctx.beginPath()
-    ctx.roundRect(boxX, topY, boxW, boxH, r)
-    ctx.stroke()
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
-    ctx.lineWidth = 1.35
-    ctx.beginPath()
-    ctx.moveTo(boxX + r * 0.85, topY + 0.75)
-    ctx.lineTo(boxX + boxW - r * 0.85, topY + 0.75)
-    ctx.stroke()
-  } else if (mat === 'brutalist-hard-card') {
-    // Solid hard-offset structural block (+5px, +5px)
-    const offset = Math.max(4, basePx * 0.11)
-    ctx.fillStyle = pal.id === 'paperInk' ? '#141518' : pal.heroAccent
-    ctx.beginPath()
-    ctx.roundRect(boxX + offset, topY + offset, boxW, boxH, r)
-    ctx.fill()
-
-    // High-contrast main card
-    ctx.fillStyle = pal.id === 'paperInk' ? '#F4F0EA' : '#111216'
-    ctx.strokeStyle = pal.id === 'paperInk' ? '#141518' : 'rgba(255, 255, 255, 0.2)'
-    ctx.lineWidth = Math.max(2, basePx * 0.045)
-    ctx.beginPath()
-    ctx.roundRect(boxX, topY, boxW, boxH, r)
-    ctx.fill()
-    ctx.stroke()
-  } else if (mat === 'gooey-merged-pill') {
-    // Organic merged multi-line IG Story pill silhouette with smooth concave shoulder fillets
-    const pillPadX = basePx * 0.36
-    const pillPadY = basePx * 0.19
-    const cornerR = basePx * 0.26
-
-    const rects = lines.map((line) => {
-      const lw = line.width + pillPadX * 2
-      const lh = line.height + pillPadY * 2
-      const lx = alignLeft ? -pillPadX : -lw / 2
-      const ly = line.y - line.height / 2 - pillPadY
-      return { x: lx, y: ly, w: lw, h: lh, r: lx + lw, b: ly + lh }
-    })
-
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)'
-    ctx.shadowOffsetY = Math.max(6, basePx * 0.14)
-    ctx.shadowBlur = Math.max(14, basePx * 0.36)
-    ctx.fillStyle = pal.pillSurface
-
-    // Draw primary rounded pill bars
-    for (const rc of rects) {
-      ctx.beginPath()
-      ctx.roundRect(rc.x, rc.y, rc.w, rc.h, cornerR)
-      ctx.fill()
-    }
-
-    // Bridge seam + smooth concave shoulder fillets without double-casting shadow
-    ctx.shadowColor = 'transparent'
-    for (let li = 0; li < rects.length - 1; li++) {
-      const topRc = rects[li]
-      const botRc = rects[li + 1]
-      const joinLeft = Math.max(topRc.x, botRc.x)
-      const joinRight = Math.min(topRc.r, botRc.r)
-      const seamTop = topRc.b - cornerR * 0.65
-      const seamBot = botRc.y + cornerR * 0.65
-      const seamH = Math.max(basePx * 0.18, seamBot - seamTop)
-
-      if (joinRight > joinLeft + 4) {
-        ctx.fillRect(joinLeft, seamTop, joinRight - joinLeft, seamH)
-      }
-
-      // Concave fillets on left & right shoulders where a narrower line meets a wider line
-      const drawConcaveFillet = (cornerX: number, cornerY: number, dirX: number, dirY: number, radius: number) => {
-        if (radius < 2) return
-        ctx.beginPath()
-        ctx.moveTo(cornerX, cornerY)
-        ctx.lineTo(cornerX + dirX * radius, cornerY)
-        ctx.quadraticCurveTo(cornerX, cornerY, cornerX, cornerY + dirY * radius)
-        ctx.closePath()
-        ctx.fill()
-      }
-
-      // Left shoulder difference
-      const leftDelta = Math.abs(botRc.x - topRc.x)
-      const leftF = Math.min(cornerR * 0.72, leftDelta * 0.68)
-      if (leftF > 2.5) {
-        if (botRc.x > topRc.x) {
-          // Top line wider on left -> concave fillet tucked under top bar on left of bottom bar
-          drawConcaveFillet(botRc.x, topRc.b, -1, 1, leftF)
-        } else {
-          // Bottom line wider on left -> concave fillet tucked above bottom bar on left of top bar
-          drawConcaveFillet(topRc.x, botRc.y, -1, -1, leftF)
-        }
-      }
-
-      // Right shoulder difference
-      const rightDelta = Math.abs(botRc.r - topRc.r)
-      const rightF = Math.min(cornerR * 0.72, rightDelta * 0.68)
-      if (rightF > 2.5) {
-        if (botRc.r < topRc.r) {
-          drawConcaveFillet(botRc.r, topRc.b, 1, 1, rightF)
-        } else {
-          drawConcaveFillet(topRc.r, botRc.y, 1, -1, rightF)
-        }
-      }
-    }
-    ctx.restore()
+  if (bg.mode === 'phrase') {
+    const maxW = Math.max(...lines.map((l) => l.width))
+    const topY = lines[0].y - lines[0].height / 2
+    const bottomY = lines[lines.length - 1].y + lines[lines.length - 1].height / 2
+    const boxX = alignLeft ? 0 : -maxW / 2
+    paintCaptionBgPadded(ctx, boxX, topY, maxW, bottomY - topY, basePx, bg)
+    return
   }
-  ctx.restore()
+
+  // Per-line user background
+  for (const line of lines) {
+    const lx = alignLeft ? 0 : -line.width / 2
+    const ly = line.y - line.height / 2
+    paintCaptionBgPadded(ctx, lx, ly, line.width, line.height, basePx, bg)
+  }
 }
 
 function splitIntoLines(
@@ -748,12 +621,15 @@ export function renderMotionCaption(
   ctx.translate(anchor.tx, anchor.ty)
   ctx.scale(fitScale, fitScale)
 
-  if (preset.surfaceMaterial === 'blend-difference') {
+  const bg = resolveCaptionBg(e.captionBg)
+  const bgDarkInk = needsDarkInkOnCaptionBg(bg)
+
+  if (preset.surfaceMaterial === 'blend-difference' && !bg.enabled) {
     ctx.globalCompositeOperation = 'difference'
   }
 
-  // 1. Surface Material Backdrop (Frosted Glass Specular / Gooey Merged Pill / Brutalist Hard Card)
-  drawSurfaceBackdrop(ctx, lines, preset, basePx, anchor.alignLeft)
+  // 1. Optional User-Controlled Caption Backdrop (OFF by default — zero background unless enabled)
+  drawUserCaptionBackdrop(ctx, lines, bg, basePx, anchor.alignLeft)
 
   // Editorial Cinema structural hairline accent
   if (preset.layoutEngine === 'editorial-cinema' && lines.length) {
@@ -766,26 +642,21 @@ export function renderMotionCaption(
     ctx.restore()
   }
 
-  // 2. Sliding-Pill Active Word Shader (smooth harmonic glide from previous word box to active word box)
+  // 2. Active Word Background (ONLY rendered when user enables Caption Background in 'word' mode)
   const flatItems = lines.flatMap((l) => l.items)
   const activeItemIdx = flatItems.findIndex((it) => it.spec.isActive)
-  if (preset.activeWordShader === 'sliding-pill' && activeItemIdx >= 0) {
+  if (bg.enabled && bg.mode === 'word' && activeItemIdx >= 0) {
     const cur = flatItems[activeItemIdx]
-    const prev = activeItemIdx > 0 ? flatItems[activeItemIdx - 1] : cur
-    const slideU = harmonicSpringSlide(elapsed)
+    const prev =
+      preset.activeWordShader === 'sliding-pill' && activeItemIdx > 0
+        ? flatItems[activeItemIdx - 1]
+        : cur
+    const slideU = preset.activeWordShader === 'sliding-pill' ? harmonicSpringSlide(elapsed) : 1
     const pxCenter = prev.cx + (cur.cx - prev.cx) * slideU
     const pyCenter = prev.y + (cur.y - prev.y) * slideU
-    const pw = prev.spec.width + (cur.spec.width - prev.spec.width) * slideU + basePx * 0.36
-    const ph = prev.spec.ascentHeight + (cur.spec.ascentHeight - prev.spec.ascentHeight) * slideU + basePx * 0.08
-    const pillR =
-      preset.surfaceMaterial === 'brutalist-hard-card' ? Math.max(3, basePx * 0.07) : basePx * 0.22
-
-    ctx.save()
-    ctx.fillStyle = preset.palette.heroAccent
-    ctx.beginPath()
-    ctx.roundRect(pxCenter - pw / 2, pyCenter - ph / 2, pw, ph, pillR)
-    ctx.fill()
-    ctx.restore()
+    const contentW = prev.spec.width + (cur.spec.width - prev.spec.width) * slideU
+    const contentH = prev.spec.ascentHeight + (cur.spec.ascentHeight - prev.spec.ascentHeight) * slideU
+    paintCaptionBgCentered(ctx, pxCenter, pyCenter, contentW, contentH, basePx, bg)
   }
 
   // 3. Paint every word with Visual Weight Tiering + Active-Word Shader
@@ -795,6 +666,9 @@ export function renderMotionCaption(
     const isHero = spec.isHero
     const shader = preset.activeWordShader
     const pal = preset.palette
+    const wordHasBg = bg.enabled && (bg.mode !== 'word' || isActive)
+    const hasOpaqueBg = wordHasBg && bg.style !== 'outline' && bg.opacity >= 0.42
+    const useDarkInk = wordHasBg && bgDarkInk
 
     ctx.save()
     ctx.translate(cx, y)
@@ -827,21 +701,30 @@ export function renderMotionCaption(
     }
     ctx.globalAlpha = clamp(alpha, 0.18, 1)
 
-    // Determine semantic colorway
-    let fillColor = pal.primaryText
-    if (shader === 'sliding-pill' && isActive) {
-      fillColor = pal.pillText
-    } else if (isActive && shader === 'spring-scale-accent') {
+    // Determine semantic colorway — keep text legible on dark video when no light card sits behind it
+    const safePrimary =
+      !useDarkInk && !isLightBgColor(pal.primaryText) && !e.motionPresetOverrides?.textColor
+        ? '#F5F2EB'
+        : pal.primaryText
+    const safeInactive =
+      !useDarkInk && !isLightBgColor(pal.primaryText) && !e.motionPresetOverrides?.textColor
+        ? 'rgba(245, 242, 235, 0.62)'
+        : pal.inactiveText
+
+    let fillColor = useDarkInk ? '#09090B' : safePrimary
+    if (useDarkInk) {
+      fillColor = isActive && !isLightBgColor(pal.heroAccent) ? pal.heroAccent : '#09090B'
+    } else if (isActive && (shader === 'spring-scale-accent' || shader === 'sliding-pill')) {
       fillColor = pal.heroAccent
     } else if (isHero && (isActive || spec.isPast || preset.layoutEngine === 'two-tier-punch')) {
       fillColor = pal.heroAccent
     } else if (spec.isFuture) {
-      fillColor = pal.inactiveText
+      fillColor = safeInactive
     }
 
     if (shader === 'karaoke-gradient-wipe' && isActive) {
       // Base inactive word pass
-      paintStyledWord(ctx, spec, preset, pal.inactiveText, fitScale)
+      paintStyledWord(ctx, spec, preset, useDarkInk ? 'rgba(9, 9, 11, 0.42)' : safeInactive, fitScale, 'center', undefined, hasOpaqueBg)
       // Clipped left-to-right luminous gradient sweep pass
       ctx.save()
       const clipLeft = -spec.width / 2 - spec.px * 0.25
@@ -852,12 +735,12 @@ export function renderMotionCaption(
       ctx.clip()
       const wipeGrad = ctx.createLinearGradient(clipLeft, 0, clipLeft + Math.max(12, clipSpan), 0)
       wipeGrad.addColorStop(0, pal.heroAccent)
-      wipeGrad.addColorStop(clamp(progress * 0.92, 0.08, 0.94), '#FFFDF7')
+      wipeGrad.addColorStop(clamp(progress * 0.92, 0.08, 0.94), useDarkInk ? '#09090B' : '#FFFDF7')
       wipeGrad.addColorStop(1, pal.heroAccent)
-      paintStyledWord(ctx, spec, preset, wipeGrad, fitScale)
+      paintStyledWord(ctx, spec, preset, wipeGrad, fitScale, 'center', undefined, hasOpaqueBg)
       ctx.restore()
     } else {
-      paintStyledWord(ctx, spec, preset, fillColor, fitScale)
+      paintStyledWord(ctx, spec, preset, fillColor, fitScale, 'center', undefined, hasOpaqueBg)
     }
 
     if ('filter' in ctx) {

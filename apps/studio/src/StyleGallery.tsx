@@ -23,6 +23,7 @@ import { registerFontBuffer, sanitizeFontFamily } from '../../../packages/captio
 import { store } from '../../../packages/storage'
 import {
   newEdit,
+  type CaptionBackground,
   type CustomFontRef,
   type MotionPresetOverrides,
   type OcclusionMode,
@@ -30,6 +31,7 @@ import {
 } from '../../../packages/shared/model'
 import { Icon, Slider, Select, type Controls, type StagePreviewOverride } from './common'
 import { InspectorAccordion } from './components/VisualPreviewCard'
+import { CaptionBgControls } from './components/CaptionBgControls'
 import { useVideoFrameSnapshot } from './lib/useVideoFrameSnapshot'
 
 const TILE_SAMPLE_WORDS: Word[] = [
@@ -71,6 +73,7 @@ const MotionTile = memo(function MotionTile({
   favorite,
   captionFont,
   customFont,
+  captionBg,
   save,
   apply,
   onHoverStart,
@@ -82,6 +85,7 @@ const MotionTile = memo(function MotionTile({
   favorite: boolean
   captionFont?: string
   customFont?: CustomFontRef
+  captionBg?: CaptionBackground
   save: () => void
   apply: () => void
   onHoverStart?: () => void
@@ -123,6 +127,7 @@ const MotionTile = memo(function MotionTile({
       phraseLength: 5,
       captionFont,
       customFont,
+      captionBg,
       words: TILE_SAMPLE_WORDS,
     }
     let stopped = false
@@ -147,7 +152,7 @@ const MotionTile = memo(function MotionTile({
       stopped = true
       clearInterval(tick)
     }
-  }, [visible, preset.id, hover, captionFont, customFont])
+  }, [visible, preset.id, hover, captionFont, customFont, captionBg])
 
   return (
     <div ref={hostRef} className={'look motion-tile' + (on ? ' chosen' : '')}>
@@ -205,6 +210,7 @@ const ClassicTile = memo(function ClassicTile({
   favorite,
   captionFont,
   customFont,
+  captionBg,
   save,
   apply,
 }: {
@@ -214,6 +220,7 @@ const ClassicTile = memo(function ClassicTile({
   favorite: boolean
   captionFont?: string
   customFont?: CustomFontRef
+  captionBg?: CaptionBackground
   save: () => void
   apply: () => void
 }) {
@@ -230,6 +237,7 @@ const ClassicTile = memo(function ClassicTile({
       size: id >= 60 ? 2.26 : 2.65,
       captionFont,
       customFont,
+      captionBg,
     }
     sample.words = splitWords(preset.font === 'Nastaliq' ? 'خواب کی دنیا' : 'Chase the light', sample.range)
     let stopped = false,
@@ -249,7 +257,7 @@ const ClassicTile = memo(function ClassicTile({
       stopped = true
       clearInterval(tick)
     }
-  }, [id, hover, preset, captionFont, customFont])
+  }, [id, hover, preset, captionFont, customFont, captionBg])
 
   return (
     <div className={'look' + (on ? ' chosen' : '')}>
@@ -534,6 +542,7 @@ export function StyleGallery({
                 phraseLength: 4,
                 captionFont: undefined,
                 customFont: undefined,
+                captionBg: undefined,
                 motionPresetOverrides: undefined,
               })
             }
@@ -703,6 +712,8 @@ export function StyleGallery({
         ))}
       </div>
 
+      <CaptionBgControls value={e.captionBg} onChange={set} />
+
       <div className="panel-section">
         <div className="row">
           <Select label="Collection" options={COLLECTION_OPTIONS} value={filter} change={choose} />
@@ -728,6 +739,7 @@ export function StyleGallery({
                 favorite={motionStars.includes(preset.id)}
                 captionFont={e.captionFont}
                 customFont={e.customFont}
+                captionBg={e.captionBg}
                 save={() => toggleMotionStar(preset.id)}
                 apply={() => applyMotionPreset(preset)}
                 onHoverStart={() => onPreview?.({ label: preset.name, motionPresetId: preset.id })}
@@ -747,6 +759,7 @@ export function StyleGallery({
                 favorite={classicStars.includes(id)}
                 captionFont={e.captionFont}
                 customFont={e.customFont}
+                captionBg={e.captionBg}
                 save={() => toggleClassicStar(id)}
                 apply={() => applyClassicStyle(id)}
               />

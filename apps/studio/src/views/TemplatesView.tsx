@@ -6,6 +6,7 @@ import { presets } from '../../../../packages/caption-engine'
 import { SiteFooter, SiteHeader } from '../components/SiteChrome'
 import { TemplateTile } from '../components/TemplateTile'
 import { setPendingIntent } from '../lib/pendingMedia'
+import { navigateWithTransition } from '../lib/motion/viewTransition'
 
 const FAVORITES_KEY = 'flash-favorite-styles'
 
@@ -151,7 +152,7 @@ export function TemplatesView() {
                 onToggleFavorite={toggleFavorite}
                 onClick={() => {
                   setPendingIntent({ kind: 'template', styleId: id })
-                  router.push(`/editor?template=${id}`)
+                  navigateWithTransition(router, `/editor?template=${id}`)
                 }}
               />
             ))}

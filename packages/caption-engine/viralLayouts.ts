@@ -1,7 +1,17 @@
-import { clamp, type Edit } from '../shared/model'
+import { clamp, type CaptionBackground, type Edit } from '../shared/model'
 import type { EnrichedPhrase, EnrichedWord } from './enricher'
 import type { CaptionPresetConfig } from './presetEngine'
 import { harmonicSpringScale, harmonicSpringSlide } from './motionRenderer'
+import {
+  computeCaptionBgPadding,
+  hexToRgba,
+  isLightBgColor,
+  needsDarkInkOnCaptionBg,
+  paintCaptionBgBox,
+  paintCaptionBgCentered,
+  paintCaptionBgPadded,
+  resolveCaptionBg,
+} from './background'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -180,9 +190,17 @@ export function renderSpatial4Corner(
   const userScale = clamp(e.size, 0.55, 1.8)
   const useDiff = preset.surfaceMaterial === 'blend-difference'
 
+  const bg = resolveCaptionBg(e.captionBg)
+  const useDarkInk = needsDarkInkOnCaptionBg(bg)
+  const hasOpaqueBg = bg.enabled && bg.style !== 'outline' && bg.opacity >= 0.42
+  const safePrimary =
+    !useDarkInk && !isLightBgColor(pal.primaryText) && !e.motionPresetOverrides?.textColor
+      ? '#F5F2EB'
+      : pal.primaryText
+
   ctx.save()
   ctx.textBaseline = 'middle'
-  if (useDiff) ctx.globalCompositeOperation = 'difference'
+  if (useDiff && !bg.enabled) ctx.globalCompositeOperation = 'difference'
 
   // Zone A — Top-Left Anchor (x: 7%, y: 12%)
   const visibleA = zones.zoneA.filter((word) => t >= word.start)
@@ -200,10 +218,18 @@ export function renderSpatial4Corner(
     ctx.font = `600 ${pxA}px "Plus Jakarta Sans", sans-serif`
     ctx.textAlign = 'left'
     const textW = measureTracked(ctx, textA, trackA)
-    // Subtle top hairline editorial label bar
-    ctx.globalAlpha = clamp(revealU, 0, 1) * 0.85
-    ctx.fillStyle = pal.heroAccent
-    ctx.fillRect(ax, ay - pxA * 0.92, Math.min(textW, w * 0.42) * clamp(revealU, 0, 1), Math.max(1.5, h * 0.0022))
+    const isZoneAActive = visibleA.some((word) => t >= word.start && t < word.end)
+    const zoneABg = bg.enabled && (bg.mode !== 'word' || isZoneAActive)
+    const zoneADark = zoneABg && useDarkInk
+
+    if (zoneABg) {
+      paintCaptionBgPadded(ctx, ax, ay - pxA * 0.62, textW, pxA * 1.24, pxA, bg)
+    } else {
+      // Subtle top hairline editorial label bar
+      ctx.globalAlpha = clamp(revealU, 0, 1) * 0.85
+      ctx.fillStyle = pal.heroAccent
+      ctx.fillRect(ax, ay - pxA * 0.92, Math.min(textW, w * 0.42) * clamp(revealU, 0, 1), Math.max(1.5, h * 0.0022))
+    }
 
     ctx.beginPath()
     ctx.rect(ax - 4, ay - pxA * 0.85, w * 0.65, pxA * 1.8)
@@ -215,11 +241,11 @@ export function renderSpatial4Corner(
       ax,
       ay + slideY,
       trackA,
-      pal.primaryText,
-      pal.strokeOuter,
+      zoneADark ? '#09090B' : safePrimary,
+      zoneABg && hasOpaqueBg ? 'none' : pal.strokeOuter,
       pxA,
       'left',
-      !useDiff,
+      !useDiff && !(zoneABg && hasOpaqueBg),
     )
     ctx.restore()
   }
@@ -240,8 +266,11 @@ export function renderSpatial4Corner(
     ctx.save()
     ctx.font = `700 ${pxB}px "Space Grotesk", "Plus Jakarta Sans", sans-serif`
     const textW = Math.min(h * 0.44, measureTracked(ctx, textB, trackB))
-    const boxW = pxB * 1.9
-    const boxH = textW + pxB * 1.4
+    const isZoneBActive = visibleB.some((word) => t >= word.start && t < word.end)
+    const zoneBBg = bg.enabled && (bg.mode !== 'word' || isZoneBActive)
+    const zoneBDark = zoneBBg && useDarkInk
+    const boxW = pxB * (zoneBBg ? 3.2 : 1.9)
+    const boxH = textW + pxB * (zoneBBg ? 2.4 : 1.4)
     // Masked clip box so text slides upward cleanly from hidden bottom edge (translateY 40px -> 0)
     ctx.beginPath()
     ctx.rect(bx - boxW / 2, byTarget - boxH / 2, boxW, boxH)
@@ -252,17 +281,20 @@ export function renderSpatial4Corner(
     ctx.rotate(-Math.PI / 2)
     ctx.textAlign = 'center'
     ctx.globalAlpha = clamp(revealU, 0.05, 1) * 0.94
+    if (zoneBBg) {
+      paintCaptionBgCentered(ctx, 0, 0, textW, pxB * 1.24, pxB, bg)
+    }
     paintEditorialGlyphs(
       ctx,
       textB,
       0,
       0,
       trackB,
-      pal.primaryText,
-      pal.strokeOuter,
+      zoneBDark ? '#09090B' : safePrimary,
+      zoneBBg && hasOpaqueBg ? 'none' : pal.strokeOuter,
       pxB,
       'center',
-      !useDiff,
+      !useDiff && !(zoneBBg && hasOpaqueBg),
     )
     ctx.restore()
   }
@@ -281,6 +313,9 @@ export function renderSpatial4Corner(
       ? `800 ${pxC}px "Syne", "Plus Jakarta Sans", sans-serif`
       : `italic 400 ${pxC * 1.12}px "Instrument Serif", "Playfair Display", serif`
     const trackC = useSyne ? pxC * -0.025 : pxC * -0.015
+    const isZoneCActive = t >= hero.start && t < hero.end
+    const zoneCBg = bg.enabled && (bg.mode !== 'word' || isZoneCActive)
+    const zoneCDark = zoneCBg && useDarkInk
 
     ctx.save()
     ctx.font = fontC
@@ -289,17 +324,20 @@ export function renderSpatial4Corner(
     const fit = Math.min(1, (w * (safe9x16 ? 0.78 : 0.84)) / Math.max(1, measuredW))
     ctx.translate(cx, cy)
     ctx.scale(fit * popScale, fit * popScale)
+    if (zoneCBg) {
+      paintCaptionBgCentered(ctx, 0, 0, measuredW, pxC * 1.12, pxC, bg)
+    }
     paintEditorialGlyphs(
       ctx,
       displayC,
       0,
       0,
       trackC,
-      pal.heroAccent,
-      pal.strokeOuter,
+      zoneCDark && isLightBgColor(pal.heroAccent) ? '#09090B' : pal.heroAccent,
+      zoneCBg && hasOpaqueBg ? 'none' : pal.strokeOuter,
       pxC,
       'center',
-      !useDiff,
+      !useDiff && !(zoneCBg && hasOpaqueBg),
     )
     ctx.restore()
   }
@@ -315,45 +353,34 @@ export function renderSpatial4Corner(
     const pxD = clamp(h * 0.026 * userScale, 14, h * 0.044)
     const textD = visibleD.map((x) => x.text.toUpperCase()).join(' ')
     const trackD = pxD * 0.05
+    const isZoneDActive = visibleD.some((word) => t >= word.start && t < word.end)
+    const zoneDBg = bg.enabled && (bg.mode !== 'word' || isZoneDActive)
+    const zoneDDark = zoneDBg && useDarkInk
 
     ctx.save()
     ctx.font = `700 ${pxD}px "JetBrains Mono", monospace`
     ctx.textAlign = 'left'
     const textW = Math.min(w * 0.68, measureTracked(ctx, textD, trackD))
-    const padX = pxD * 0.62
-    const padY = pxD * 0.42
-    const pillW = textW + padX * 2
-    const pillH = pxD + padY * 2
-    const isBrutalist = preset.surfaceMaterial === 'brutalist-hard-card'
-    const radius = isBrutalist ? 4 : pxD * 0.36
 
     ctx.translate(dx, dy)
     ctx.scale(popD, popD)
 
-    if (isBrutalist) {
-      ctx.fillStyle = pal.heroAccent
-      ctx.beginPath()
-      ctx.roundRect(4, -pillH / 2 + 4, pillW, pillH, radius)
-      ctx.fill()
-      ctx.fillStyle = '#111216'
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)'
-      ctx.lineWidth = 1.5
-      ctx.beginPath()
-      ctx.roundRect(0, -pillH / 2, pillW, pillH, radius)
-      ctx.fill()
-      ctx.stroke()
-    } else {
-      ctx.fillStyle = 'rgba(14, 14, 18, 0.78)'
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)'
-      ctx.lineWidth = 1.25
-      ctx.beginPath()
-      ctx.roundRect(0, -pillH / 2, pillW, pillH, radius)
-      ctx.fill()
-      ctx.stroke()
+    if (zoneDBg) {
+      paintCaptionBgPadded(ctx, 0, -pxD * 0.6, textW, pxD * 1.2, pxD, bg)
     }
 
-    ctx.fillStyle = pal.primaryText
-    drawTracked(ctx, textD, padX, 0, trackD, 'fill', 'left')
+    paintEditorialGlyphs(
+      ctx,
+      textD,
+      0,
+      0,
+      trackD,
+      zoneDDark ? '#09090B' : safePrimary,
+      zoneDBg && hasOpaqueBg ? 'none' : pal.strokeOuter,
+      pxD,
+      'left',
+      !useDiff && !(zoneDBg && hasOpaqueBg),
+    )
     ctx.restore()
   }
 
@@ -488,42 +515,33 @@ export function renderSwissBento(
   const centerY = clamp((e.position * h) / 100, totalH * 0.58 + 24, h - totalH * 0.58 - 24)
   const useDiff = preset.surfaceMaterial === 'blend-difference'
 
+  const bg = resolveCaptionBg(e.captionBg)
+  const useDarkInk = needsDarkInkOnCaptionBg(bg)
+  const hasOpaqueBg = bg.enabled && bg.style !== 'outline' && bg.opacity >= 0.42
+  const safePrimary =
+    !useDarkInk && !isLightBgColor(pal.primaryText) && !e.motionPresetOverrides?.textColor
+      ? '#F5F2EB'
+      : pal.primaryText
+  const refPx = rows.reduce((sum, r) => sum + r.fittedPx, 0) / Math.max(1, rows.length)
+
   ctx.save()
   ctx.translate(w * 0.5, centerY)
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'center'
-  if (useDiff) ctx.globalCompositeOperation = 'difference'
+  if (useDiff && !bg.enabled) ctx.globalCompositeOperation = 'difference'
 
-  // Subtle Swiss structural frame rules above & below cluster
-  const topEdge = rows[0].y - rows[0].rowHeight * 0.5 - 10
-  const botEdge = rows[rows.length - 1].y + rows[rows.length - 1].rowHeight * 0.5 + 10
-  if (preset.surfaceMaterial === 'frosted-glass-specular' || preset.surfaceMaterial === 'brutalist-hard-card') {
-    const padX = Math.max(18, w * 0.024)
-    const padY = Math.max(14, h * 0.018)
-    const bx = -targetClusterWidth * 0.5 - padX
-    const by = topEdge - padY + 10
-    const bw = targetClusterWidth + padX * 2
-    const bh = botEdge - topEdge + padY * 2 - 20
-    const r = preset.surfaceMaterial === 'brutalist-hard-card' ? 4 : 16
-    ctx.save()
-    if (preset.surfaceMaterial === 'brutalist-hard-card') {
-      ctx.fillStyle = pal.heroAccent
-      ctx.beginPath()
-      ctx.roundRect(bx + 6, by + 6, bw, bh, r)
-      ctx.fill()
-      ctx.fillStyle = '#111216'
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)'
-      ctx.lineWidth = 2
-    } else {
-      ctx.fillStyle = 'rgba(14, 14, 18, 0.72)'
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)'
-      ctx.lineWidth = 1.25
-    }
-    ctx.beginPath()
-    ctx.roundRect(bx, by, bw, bh, r)
-    ctx.fill()
-    ctx.stroke()
-    ctx.restore()
+  const topEdge = rows[0].y - rows[0].rowHeight * 0.5
+  const botEdge = rows[rows.length - 1].y + rows[rows.length - 1].rowHeight * 0.5
+  if (bg.enabled && bg.mode === 'phrase') {
+    paintCaptionBgPadded(
+      ctx,
+      -targetClusterWidth * 0.5,
+      topEdge,
+      targetClusterWidth,
+      botEdge - topEdge,
+      refPx,
+      bg,
+    )
   }
 
   for (const row of rows) {
@@ -540,6 +558,11 @@ export function renderSwissBento(
     const totalRowW = wordWidths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, row.words.length - 1)
     let cursorX = -totalRowW * 0.5
 
+    const rowVisible = row.words.some((rw) => t >= rw.start)
+    if (bg.enabled && bg.mode === 'line' && rowVisible) {
+      paintCaptionBgCentered(ctx, 0, row.y, totalRowW, row.rowHeight, row.fittedPx, bg)
+    }
+
     for (let wi = 0; wi < row.words.length; wi++) {
       const rw = row.words[wi]
       const ww = wordWidths[wi]
@@ -552,8 +575,19 @@ export function renderSwissBento(
       const slamU = clamp(harmonicSpringSlide(elapsedW), 0, 1.04)
       const isActive = t >= rw.start && t < rw.end
       const display = row.uppercase ? rw.text.toUpperCase() : rw.text
-      const fillColor =
-        isActive || row.rowIndex === 1 || rw.tier === 3 ? pal.heroAccent : pal.primaryText
+      const wordHasBg = bg.enabled && (bg.mode !== 'word' || isActive)
+      const wordDark = wordHasBg && useDarkInk
+      const fillColor = wordDark
+        ? (isActive || row.rowIndex === 1 || rw.tier === 3) && !isLightBgColor(pal.heroAccent)
+          ? pal.heroAccent
+          : '#09090B'
+        : isActive || row.rowIndex === 1 || rw.tier === 3
+          ? pal.heroAccent
+          : safePrimary
+
+      if (bg.enabled && bg.mode === 'word' && isActive) {
+        paintCaptionBgCentered(ctx, wordCenterX, row.y, ww, row.rowHeight, row.fittedPx, bg)
+      }
 
       ctx.save()
       // Exact slot clip mask for upward slam reveal with zero bleed into adjacent rows
@@ -576,10 +610,10 @@ export function renderSwissBento(
         0,
         trackingPx,
         fillColor,
-        pal.strokeOuter,
+        wordHasBg && hasOpaqueBg ? 'none' : pal.strokeOuter,
         row.fittedPx,
         'center',
-        !useDiff,
+        !useDiff && !(wordHasBg && hasOpaqueBg),
       )
       ctx.restore()
     }
@@ -610,6 +644,8 @@ export type IgStoryGooeyModel = {
   fontWeight: number
   borderRadius: number
   isLight: boolean
+  bgEnabled: boolean
+  bg: CaptionBackground
   surfaceFill: string
   inkColor: string
   accentColor: string
@@ -630,14 +666,18 @@ export function computeIgStoryGooeyModel(
   preset: CaptionPresetConfig,
   phrase: EnrichedPhrase,
 ): IgStoryGooeyModel {
+  const bg = resolveCaptionBg(e.captionBg)
   const w = ctx.canvas.width
   const h = ctx.canvas.height
   const px = clamp(Math.min(h * 0.056, w * 0.072) * e.size, 18, 92)
   const fontFamily = e.captionFont || e.customFont?.name || preset.typographyPair.primaryFont || 'Plus Jakarta Sans'
   const fontWeight = 800
-  const borderRadius = Math.max(12, Math.round(14 * (h / 1080 || 1)))
-  const padX = Math.max(16, px * 0.42)
-  const padY = Math.max(8, px * 0.22)
+  const { padX: bgPadX, padY: bgPadY } = computeCaptionBgPadding(px, bg)
+  const borderRadius = bg.enabled
+    ? Math.max(0, px * bg.radius)
+    : Math.max(12, Math.round(14 * (h / 1080 || 1)))
+  const padX = bg.enabled ? bgPadX : Math.max(16, px * 0.42)
+  const padY = bg.enabled ? bgPadY : Math.max(8, px * 0.22)
   const gapPx = px * 0.28
 
   ctx.save()
@@ -677,7 +717,7 @@ export function computeIgStoryGooeyModel(
 
   const lineH = px * 1.24 + padY * 2
   // Slight 2px overlap between stacked boxes so concave arcTo fillets fuse seamlessly
-  const overlapY = 2
+  const overlapY = bg.enabled && bg.mode === 'line' && bg.style === 'solid' ? 2 : -Math.max(2, px * 0.08)
   const totalH = grouped.length * lineH - Math.max(0, grouped.length - 1) * overlapY
 
   const lines: GooeyLineBox[] = grouped.map((row, idx) => {
@@ -712,16 +752,18 @@ export function computeIgStoryGooeyModel(
   const fitScale = Math.min(1, (w * 0.86) / maxBoxW)
   const anchorY = clamp((e.position * h) / 100, totalH * fitScale * 0.6 + 20, h - totalH * fitScale * 0.6 - 20)
 
-  const isLight = preset.palette.id === 'paperInk' || preset.palette.id === 'editorialOat'
+  const darkInk = needsDarkInkOnCaptionBg(bg)
   return {
     px,
     fontFamily,
     fontWeight,
     borderRadius,
-    isLight,
-    surfaceFill: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(18, 18, 22, 0.88)',
-    inkColor: isLight ? '#111111' : '#FFFFFF',
-    accentColor: preset.palette.heroAccent,
+    isLight: darkInk,
+    bgEnabled: bg.enabled,
+    bg,
+    surfaceFill: hexToRgba(bg.color, bg.opacity),
+    inkColor: darkInk ? '#09090B' : '#FFFFFF',
+    accentColor: darkInk && isLightBgColor(preset.palette.heroAccent) ? '#FF3B1D' : preset.palette.heroAccent,
     anchorX: w * 0.5,
     anchorY,
     fitScale,
@@ -797,9 +839,9 @@ export function traceMergedGooeyPolygon(
 }
 
 /**
- * Engine 3: Authentic Instagram Stories "Gooey Merged Pill" (`ig-story-gooey`)
- * 2D Canvas & WebCodecs export renderer using a unified merged polygon with `arcTo` inner-fillet
- * smoothing (borderRadius = 14px), crisp translucent white or obsidian ink, and active word 1.06x pulse.
+ * Engine 3: Stepped Editorial / Optional Gooey Merged Pill (`ig-story-gooey`)
+ * Renders clean text-only by default (zero background), or paints the user-customized
+ * merged gooey pill / box / frosted / outline / brutalist background when enabled.
  */
 export function renderIgStoryGooey(
   ctx: Context,
@@ -810,41 +852,89 @@ export function renderIgStoryGooey(
 ) {
   const model = computeIgStoryGooeyModel(ctx, e, t, preset, phrase)
   if (!model.lines.length) return
+  const { bg } = model
 
   ctx.save()
   ctx.translate(model.anchorX, model.anchorY)
   ctx.scale(model.fitScale, model.fitScale)
 
-  // Unified merged rounded-corner polygon with concave inner fillets + soft ambient elevation
-  ctx.save()
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.36)'
-  ctx.shadowOffsetX = 0
-  ctx.shadowOffsetY = 8
-  ctx.shadowBlur = 22
-  ctx.fillStyle = model.surfaceFill
-  traceMergedGooeyPolygon(ctx, model.lines, model.borderRadius)
-  ctx.fill()
-  ctx.restore()
+  // Paint optional user-configured background ONLY when bg.enabled is true
+  if (bg.enabled) {
+    if (bg.mode === 'phrase') {
+      const minX = Math.min(...model.lines.map((l) => l.x))
+      const maxR = Math.max(...model.lines.map((l) => l.r))
+      const topY = model.lines[0].y
+      const botY = model.lines[model.lines.length - 1].b
+      paintCaptionBgBox(ctx, minX, topY, maxR - minX, botY - topY, model.px, bg)
+    } else if (bg.mode === 'line') {
+      if (bg.style === 'solid') {
+        ctx.save()
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.32)'
+        ctx.shadowOffsetX = 0
+        ctx.shadowOffsetY = 6
+        ctx.shadowBlur = 18
+        ctx.fillStyle = model.surfaceFill
+        traceMergedGooeyPolygon(ctx, model.lines, model.borderRadius)
+        ctx.fill()
+        if (bg.borderWidth > 0) {
+          ctx.shadowColor = 'transparent'
+          ctx.strokeStyle = bg.borderColor
+          ctx.lineWidth = Math.max(1, bg.borderWidth * Math.max(0.5, model.px / 42))
+          ctx.stroke()
+        }
+        ctx.restore()
+      } else {
+        for (const line of model.lines) {
+          paintCaptionBgBox(ctx, line.x, line.y, line.w, line.h, model.px, bg)
+        }
+      }
+    }
+  }
 
   // Render crisp typography with subtle inline color pop + smooth 1.06x active word scale pulse
   ctx.font = `${model.fontWeight} ${model.px}px "${model.fontFamily}", "Plus Jakarta Sans", sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
+  const hasOpaqueBg = bg.enabled && bg.style !== 'outline' && bg.opacity >= 0.42
+
   for (const line of model.lines) {
     const cy = line.y + line.h * 0.5
     for (const item of line.words) {
+      const wordHasBg = bg.enabled && (bg.mode !== 'word' || item.isActive)
+      const wordDark = wordHasBg && model.isLight
       ctx.save()
       ctx.translate(item.cx, cy)
+      if (bg.enabled && bg.mode === 'word' && item.isActive) {
+        paintCaptionBgCentered(ctx, 0, 0, item.width, model.px * 1.2, model.px, bg)
+      }
       if (item.isActive) {
         const elapsed = Math.max(0, t - item.word.start)
         const pulse = 1 + 0.06 * clamp(harmonicSpringSlide(elapsed), 0, 1.05)
         ctx.scale(pulse, pulse)
-        ctx.fillStyle = model.isLight ? '#FF3B1D' : model.accentColor
-      } else {
-        ctx.fillStyle = model.inkColor
       }
-      ctx.fillText(item.display, 0, 0)
+      const fill = item.isActive
+        ? model.accentColor
+        : wordDark
+          ? '#09090B'
+          : '#FFFFFF'
+      if (wordHasBg && hasOpaqueBg) {
+        ctx.fillStyle = fill
+        ctx.fillText(item.display, 0, 0)
+      } else {
+        paintEditorialGlyphs(
+          ctx,
+          item.display,
+          0,
+          0,
+          0,
+          fill,
+          preset.palette.strokeOuter,
+          model.px,
+          'center',
+          true,
+        )
+      }
       ctx.restore()
     }
   }

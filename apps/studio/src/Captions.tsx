@@ -27,7 +27,7 @@ import {
   languages,
   romanize,
 } from '../../../packages/ai/providers'
-import { basename, clamp, time, type Word } from '../../../packages/shared/model'
+import { basename, clamp, DEFAULT_CAPTION_BG, time, type Word } from '../../../packages/shared/model'
 import { download } from '../../../packages/storage'
 import { Clock, Icon, Select, type Controls, type StagePreviewOverride } from './common'
 import type { Work } from './useMedia'
@@ -511,37 +511,17 @@ export function Captions({ c, file, initialTab, videoRef, onPreview }: Props) {
                 </button>
                 <button
                   type="button"
-                  className={'mini' + (e.captionExtras?.pillBg ? ' on' : '')}
+                  className={'mini' + (e.captionBg?.enabled ? ' on' : '')}
                   onClick={() =>
                     set({
-                      captionExtras: {
-                        lyricsMode: e.captionExtras?.lyricsMode ?? false,
-                        glow: e.captionExtras?.glow ?? 0,
-                        pillBg: !e.captionExtras?.pillBg,
-                        speechBubble: false,
-                        deletedWordIndices: e.captionExtras?.deletedWordIndices ?? [],
+                      captionBg: {
+                        ...(e.captionBg ?? DEFAULT_CAPTION_BG),
+                        enabled: !e.captionBg?.enabled,
                       },
                     })
                   }
                 >
-                  Pill Box
-                </button>
-                <button
-                  type="button"
-                  className={'mini' + (e.captionExtras?.speechBubble ? ' on' : '')}
-                  onClick={() =>
-                    set({
-                      captionExtras: {
-                        lyricsMode: e.captionExtras?.lyricsMode ?? false,
-                        glow: e.captionExtras?.glow ?? 0,
-                        pillBg: false,
-                        speechBubble: !e.captionExtras?.speechBubble,
-                        deletedWordIndices: e.captionExtras?.deletedWordIndices ?? [],
-                      },
-                    })
-                  }
-                >
-                  Speech Bubble
+                  Background
                 </button>
                 <button
                   type="button"
