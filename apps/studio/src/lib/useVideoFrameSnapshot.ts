@@ -76,7 +76,7 @@ export function useVideoFrameSnapshot(
   asset: Asset,
   t: number,
 ): FrameSnapshot {
-  const fallbackSrc = asset.id === 'sample' ? FALLBACK_PHOTO : asset.info.thumbs[0] || FALLBACK_PHOTO
+  const fallbackSrc = asset.info.thumbs[0] || FALLBACK_PHOTO
   const [snap, setSnap] = useState<{
     frameUrl: string
     frameKey: string

@@ -25,7 +25,6 @@ export interface ToolEntry {
   tier: 'Core' | 'Pro Engine'
   tagline: string
   dropzonePrompt: string
-  sampleWithCaptions?: boolean
   howToSteps: ToolStep[]
   benefits: string[]
   faqs: ToolFaq[]
@@ -60,7 +59,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Load your video locally',
-        text: 'Drop any MP4, MOV, MKV, or WebM clip into Qlipix Studio or click Load sample project. Media never leaves your device.',
+        text: 'Drop any MP4, MOV, MKV, or WebM clip into Qlipix Studio. Media never leaves your device.',
       },
       {
         name: 'Select resolution, FPS, and codec',
@@ -112,7 +111,6 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     tier: 'Pro Engine',
     tagline: 'Deterministic word-level kinetic subtitles, custom fonts, and SRT/VTT sync.',
     dropzonePrompt: 'Drop video to generate kinetic animated captions',
-    sampleWithCaptions: true,
     howToSteps: [
       {
         name: 'Transcribe locally or import SRT/VTT',
@@ -273,7 +271,7 @@ export const TOOLS_REGISTRY: readonly ToolEntry[] = [
     howToSteps: [
       {
         name: 'Load your clip in Frame & Color Studio',
-        text: 'Import footage or load the built-in Lunar Orbit sample to inspect color transformations immediately.',
+        text: 'Import local footage into Qlipix Studio to inspect color transformations immediately.',
       },
       {
         name: 'Apply a cinema look or drop any .cube LUT',

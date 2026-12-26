@@ -1,4 +1,3 @@
-import { splitWords } from '../../../packages/caption-engine'
 import { saveProject, requireSpace, EditConflict } from '../../../packages/storage/safety'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { data, projectList, read, remove, store, type Job } from '../../../packages/storage'
@@ -8,7 +7,6 @@ import {
   safeName,
   type Edit,
   type Project,
-  type Info,
 } from '../../../packages/shared/model'
 export type Work = (
   status: string,
@@ -17,40 +15,6 @@ export type Work = (
 import { exportJobs, recover, deleteExport, type ExportSettings } from '../../../packages/storage/jobs'
 import { hasMultiTrackAudioClips, renderMultiTrackMixdownWav } from './lib/audio/audio-exporter'
 export type { ExportSettings }
-
-const FALLBACK_SAMPLE_INFO: Info & { bytes: number } = {
-  bytes: 8897422,
-  duration: 30,
-  width: 1920,
-  height: 1080,
-  audio: true,
-  fps: 30,
-  codec: 'AVC1',
-  thumbs: Array.from({ length: 16 }, () => '/lunar.jpg'),
-  peaks: [],
-  focus: Array.from({ length: 16 }, () => 0.5),
-}
-
-function createSampleProject(info: Info & { bytes: number }, withCaptions = false): Project {
-  return {
-    asset: { id: 'sample', name: 'Lunar Orbit.mp4', bytes: info.bytes, info },
-    edit: withCaptions
-      ? {
-          ...newEdit(info.duration),
-          range: { start: 5, end: 13 },
-          style: 61,
-          phraseLength: 3,
-          position: 72,
-          size: 1.18,
-          words: splitWords('Above the horizon. Chase the light. Across the moon. Into the dark.', {
-            start: 5,
-            end: 13,
-          }),
-        }
-      : { ...newEdit(info.duration), range: { start: 3, end: 24 } },
-    modified: 0,
-  }
-}
 
 function safeGetStorage(key: string): string | null {
   try {
@@ -63,6 +27,14 @@ function safeGetStorage(key: string): string | null {
 function safeSetStorage(key: string, value: string) {
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
+  } catch {
+    /* Storage may be restricted in cross-origin iframes or private mode. */
+  }
+}
+
+function safeRemoveStorage(key: string) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key)
   } catch {
     /* Storage may be restricted in cross-origin iframes or private mode. */
   }
@@ -84,32 +56,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label = 'Timed out'): P
   })
 }
 
-async function fetchSampleInfo(): Promise<(Info & { bytes: number }) | null> {
-  try {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null
-    try {
-      const res = await fetch('/sample.json', {
-        credentials: 'same-origin',
-        ...(ctrl ? { signal: ctrl.signal } : {}),
-      })
-      if (!res.ok) return null
-      const json = (await res.json()) as Info & { bytes: number }
-      return json && typeof json.duration === 'number' && json.duration > 0 ? json : null
-    } finally {
-      if (timer) clearTimeout(timer)
-    }
-  } catch {
-    return null
-  }
-}
-
 export function useMedia(toast: (s: string) => void) {
-  const initialSample = useRef<Project | null>(null)
-  if (!initialSample.current) initialSample.current = createSampleProject(FALLBACK_SAMPLE_INFO)
-  const [project, setProject] = useState<Project | undefined>(() => initialSample.current!),
+  const [project, setProject] = useState<Project | undefined>(undefined),
     [projects, list] = useState<Project[]>([]),
-    [url, setUrl] = useState('/lunar-orbit.mp4'),
+    [url, setUrl] = useState(''),
     [jobs, queue] = useState<Job[]>([])
   const [busy, busySet] = useState<{ status: string; fraction?: number }>()
   const [saveError, saveWarning] = useState('')
@@ -119,10 +69,9 @@ export function useMedia(toast: (s: string) => void) {
   const [undoStack, undoSet] = useState<Edit[]>([]),
     [redoStack, redoSet] = useState<Edit[]>([])
   const source = useRef<Blob | null>(null),
-    sample = useRef<Project | null>(initialSample.current),
     stack = useRef(false),
     touched = useRef(false)
-  const last = useRef<Project | undefined>(initialSample.current)
+  const last = useRef<Project | undefined>(undefined)
   const cancel = () => controller.current?.abort()
   const work: Work = async (status, run) => {
     if (controller.current) return
@@ -147,14 +96,10 @@ export function useMedia(toast: (s: string) => void) {
     }
   }
   async function refresh() {
-    list(await projectList())
+    list((await projectList()).filter((p) => p.asset.id !== 'sample'))
     queue((await (await data()).getAll('jobs')).sort((a, b) => b.when - a.when))
   }
   const persist = useCallback(async (p: Project) => {
-    if (p.asset.id === 'sample') {
-      sample.current = p
-      return
-    }
     const result = writes.current.then(() => saveProject(p, revisions.current))
     writes.current = result.catch(() => {})
     try {
@@ -232,13 +177,11 @@ export function useMedia(toast: (s: string) => void) {
   }
   async function duplicateProject(id: string) {
     const existing =
-      id === 'sample'
-        ? sample.current
-        : last.current?.asset.id === id
-          ? last.current
-          : await (await data()).get('projects', id)
+      last.current?.asset.id === id
+        ? last.current
+        : await (await data()).get('projects', id)
     if (!existing) return
-    const blob = id === 'sample' ? await getFile() : await read(id)
+    const blob = await read(id)
     if (!blob) {
       toast('Source video unavailable for duplication.')
       return
@@ -267,20 +210,22 @@ export function useMedia(toast: (s: string) => void) {
     commit({ ...project, modified: Date.now(), edit: from.at(-1)! })
   }
   async function open(id: string, discard = false) {
+    if (!id || id === 'sample') return
     if (!discard && last.current && touched.current) await persist(last.current)
-    const p = id === 'sample' ? sample.current : await (await data()).get('projects', id)
+    const p = await (await data()).get('projects', id)
     if (!p || !p.asset || !p.edit) throw Error('Cannot open this project.')
-    const blob = id === 'sample' ? null : await read(id)
-    if (id !== 'sample') revisions.current.set(id, p.revision ?? String(p.modified))
+    const blob = await read(id)
+    if (!blob) throw Error('Source video is missing from local storage.')
+    revisions.current.set(id, p.revision ?? String(p.modified))
     saveWarning('')
     source.current = blob
-    setUrl(blob ? URL.createObjectURL(blob) : '/lunar-orbit.mp4')
+    setUrl(URL.createObjectURL(blob))
     touched.current = false
     last.current = p
     setProject(p)
     undoSet([])
     redoSet([])
-    if (id !== 'sample' || location.hash !== '#captions') safeSetStorage('flash-current', id)
+    safeSetStorage('flash-current', id)
   }
   useEffect(
     () => () => {
@@ -290,9 +235,7 @@ export function useMedia(toast: (s: string) => void) {
   )
   const getFile = async () => {
     if (source.current) return source.current
-    const response = await fetch('/lunar-orbit.mp4')
-    if (!response.ok) throw Error('Sample unavailable.')
-    return response.blob()
+    throw Error('No video loaded.')
   }
   async function addMedia(item: File, signal: AbortSignal, progress: Progress) {
     const id = crypto.randomUUID()
@@ -350,33 +293,19 @@ export function useMedia(toast: (s: string) => void) {
     }
     window.addEventListener('pointerup', release)
     ;(async () => {
-      const captionDemo = location.hash === '#captions'
-      const savedKey = captionDemo ? 'sample' : safeGetStorage('flash-current') || 'sample'
-      const info = await fetchSampleInfo()
-      if (!live) return
-      if (info) {
-        const enriched = createSampleProject(info, captionDemo)
-        sample.current = enriched
-        if (last.current?.asset.id === 'sample' && !controller.current) {
-          const nextSample: Project = {
-            ...enriched,
-            edit: touched.current ? last.current.edit : enriched.edit,
-          }
-          sample.current = nextSample
-          last.current = nextSample
-          setProject(nextSample)
-        }
-      } else if (captionDemo && last.current?.asset.id === 'sample' && !touched.current) {
-        const capSample = createSampleProject(FALLBACK_SAMPLE_INFO, true)
-        sample.current = capSample
-        last.current = capSample
-        setProject(capSample)
-      }
+      const savedKey = safeGetStorage('flash-current')
+      if (savedKey === 'sample') safeRemoveStorage('flash-current')
       if (savedKey && savedKey !== 'sample' && !touched.current && !controller.current) {
         await withTimeout(open(savedKey), 2500, 'Saved project timed out').catch(() => {})
       }
+      if (!live) return
       await withTimeout(recover(), 2500, 'Recovery timed out').catch(() => {})
       await withTimeout(refresh(), 2500, 'Library refresh timed out').catch(() => {})
+      if (!live || last.current || touched.current || controller.current) return
+      const existing = (await projectList()).filter((p) => p.asset.id !== 'sample')
+      if (existing.length > 0) {
+        await withTimeout(open(existing[0].asset.id), 2500, 'Project load timed out').catch(() => {})
+      }
     })().catch((e) => toast(e instanceof Error ? e.message : String(e)))
     return () => {
       live = false
@@ -385,7 +314,7 @@ export function useMedia(toast: (s: string) => void) {
   }, [])
   async function erase(id: string) {
     if (project?.asset.id === id) {
-      const next = sample.current ? 'sample' : projects.find((p) => p.asset.id !== id)?.asset.id
+      const next = projects.find((p) => p.asset.id !== id)?.asset.id
       if (next) await open(next)
       else {
         last.current = undefined
@@ -393,6 +322,7 @@ export function useMedia(toast: (s: string) => void) {
         source.current = null
         setProject(undefined)
         setUrl('')
+        safeRemoveStorage('flash-current')
       }
     }
     await (await data()).delete('projects', id)
@@ -403,7 +333,7 @@ export function useMedia(toast: (s: string) => void) {
     return work('Preparing export', async (signal, progress) => {
       try {
         toast(
-          await exportJobs(request, sample.current, signal, progress, async (file, config, jobProgress) => {
+          await exportJobs(request, signal, progress, async (file, config, jobProgress) => {
             if (!hasMultiTrackAudioClips(config.edit)) return undefined
             return renderMultiTrackMixdownWav({
               sourceVideoBlob: file,
@@ -417,31 +347,6 @@ export function useMedia(toast: (s: string) => void) {
       }
     })
   }
-  async function loadSample(withCaptions = false) {
-    if (!sample.current) {
-      const info = (await fetchSampleInfo()) ?? FALLBACK_SAMPLE_INFO
-      sample.current = createSampleProject(info, withCaptions)
-    }
-    if (withCaptions && !sample.current.edit.words.length) {
-      const info = sample.current.asset.info
-      sample.current = {
-        ...sample.current,
-        edit: {
-          ...newEdit(info.duration),
-          range: { start: 5, end: 13 },
-          style: 61,
-          phraseLength: 3,
-          position: 72,
-          size: 1.18,
-          words: splitWords('Above the horizon. Chase the light. Across the moon. Into the dark.', {
-            start: 5,
-            end: 13,
-          }),
-        },
-      }
-    }
-    await open('sample', true)
-  }
   return {
     project,
     saveError,
@@ -450,14 +355,12 @@ export function useMedia(toast: (s: string) => void) {
         const id = last.current?.asset.id
         if (!id) return
         if (await (await data()).getKey('projects', id)) await open(id, true)
-        else if (sample.current) await open('sample', true)
         else throw Error('The original source was deleted. Save an edit list before closing this tab.')
         await refresh()
       }),
     url,
     projects,
     open,
-    loadSample,
     patch,
     rename,
     renameProject,

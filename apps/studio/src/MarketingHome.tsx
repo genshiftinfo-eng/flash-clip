@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
-  PlayCircle,
   Record,
   Scissors,
 } from '@phosphor-icons/react'
@@ -131,20 +130,6 @@ export function MarketingHome() {
                 >
                   <Record size={15} weight="bold" />
                   <span>Record screen</span>
-                </button>
-                <span className="ql-quick-sep" aria-hidden="true">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  className="ql-quick-btn"
-                  onClick={() => {
-                    setPendingIntent({ kind: 'project', projectId: 'sample' })
-                    navigateWithTransition(router, '/editor?project=sample')
-                  }}
-                >
-                  <PlayCircle size={15} weight="bold" />
-                  <span>Try sample</span>
                 </button>
               </div>
             </section>

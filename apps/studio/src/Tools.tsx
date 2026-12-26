@@ -971,18 +971,9 @@ export function Media({
 
       <div className="panel-section">
         <span className="section-title">Projects</span>
-        <button
-          type="button"
-          className={'media-item' + (c.asset.id === 'sample' ? ' active' : '')}
-          onClick={() => open('sample')}
-        >
-          <img src="/lunar.jpg" alt="" />
-          <div className="media-item-copy">
-            <strong>Lunar Orbit</strong>
-            <small>00:30</small>
-          </div>
-          {c.asset.id === 'sample' && <Check size={15} weight="regular" />}
-        </button>
+        {projects.filter((p) => p.asset.id !== 'sample').length === 0 && (
+          <p className="muted">No saved projects yet. Drop a video above to start.</p>
+        )}
         {projects
           .filter((p) => p.asset.id !== 'sample')
           .map((p) => (

@@ -15,7 +15,6 @@ import {
   FilmSlate,
   FolderSimple,
   GearSix,
-  PlayCircle,
   Scissors,
   ShareNetwork,
   SlidersHorizontal,
@@ -699,12 +698,10 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
       } else if (intent?.kind === 'files' && intent.files.length) {
         void ingest(intent.files)
       } else if (intent?.kind === 'project') {
-        if (intent.projectId === 'sample') void m.loadSample(false)
-        else void m.open(intent.projectId).catch((err) => toast(String(err)))
+        if (intent.projectId !== 'sample') void m.open(intent.projectId).catch((err) => toast(String(err)))
       } else if (params.get('project')) {
         const pid = params.get('project')!
-        if (pid === 'sample') void m.loadSample(false)
-        else void m.open(pid).catch((err) => toast(String(err)))
+        if (pid !== 'sample') void m.open(pid).catch((err) => toast(String(err)))
       }
     }
 
@@ -854,7 +851,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
 
     const init = () => {
       if (disposed) return
-      const initialTime = assetId === 'sample' ? 8.2 : start.current
+      const initialTime = start.current
       if (Math.abs(v.currentTime - initialTime) > 0.001) {
         v.currentTime = initialTime
       }
@@ -1205,10 +1202,6 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
                 <UploadSimple size={15} weight="bold" />
                 Open video
               </button>
-              <button type="button" className="secondary" onClick={() => void m.loadSample(false)}>
-                <PlayCircle size={15} weight="bold" />
-                Try sample clip
-              </button>
             </div>
           </div>
         </div>
@@ -1216,6 +1209,7 @@ export default function Studio({ initialToolSlug }: { initialToolSlug?: string }
           <UploadSimple size={15} weight="regular" />
           <span>Drop a video, audio, or image file to start your timeline</span>
         </div>
+        {popup === 'record' && <Record c={{ modal, toast }} importFile={(f) => ingest([f])} />}
         {popup === 'settings' && <SettingsModal close={() => modal(null)} toast={toast} />}
         {busyModal}
         {toastBanner}

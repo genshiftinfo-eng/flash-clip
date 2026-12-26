@@ -5,7 +5,6 @@ import {
   BookOpen,
   CaretDown,
   Check,
-  Play,
   SquaresFour,
   X,
 } from '@phosphor-icons/react'
@@ -73,13 +72,11 @@ export function useSeoHead(tool: ToolEntry | undefined) {
 export function ToolContextBanner({
   tool,
   onPick,
-  onSample,
   onOpenGuide,
   onDismiss,
 }: {
   tool: ToolEntry
   onPick: () => void
-  onSample: () => void
   onOpenGuide: () => void
   onDismiss: () => void
 }) {
@@ -102,12 +99,8 @@ export function ToolContextBanner({
         </div>
       </div>
       <div className="row">
-        <button type="button" className="ed-btn sm" onClick={onPick}>
+        <button type="button" className="ed-btn sm primary" onClick={onPick}>
           Import video
-        </button>
-        <button type="button" className="ed-btn sm primary" onClick={onSample}>
-          <Play size={14} weight="fill" />
-          Try sample
         </button>
       </div>
     </section>

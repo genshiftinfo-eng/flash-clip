@@ -489,7 +489,7 @@ export function ImportDialog({
   )
 }
 
-export function Record({ c, importFile }: { c: Controls; importFile: (f: File) => void | Promise<void> }) {
+export function Record({ c, importFile }: { c: Pick<Controls, 'modal' | 'toast'>; importFile: (f: File) => void | Promise<void> }) {
   const [recording, start] = useState(false),
     [elapsed, tick] = useState(0)
   const recorder = useRef<MediaRecorder | null>(null)

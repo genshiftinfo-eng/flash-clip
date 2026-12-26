@@ -191,8 +191,6 @@ export function ProjectsView() {
     return jobs.filter((j) => j.name.toLowerCase().includes(q))
   }, [jobs, query])
 
-  const showSample = !query.trim() || 'lunar orbit'.includes(query.trim().toLowerCase())
-
   return (
     <div className="ql-page-shell">
       <input
@@ -268,26 +266,19 @@ export function ProjectsView() {
         )}
 
         {tab === 'projects' ? (
+          filteredProjects.length === 0 ? (
+            <div className="ql-empty-state">
+              <p>
+                {query.trim()
+                  ? 'No local projects match your search.'
+                  : 'No local projects yet. Open a video in Qlipix to start editing.'}
+              </p>
+              <Link href="/editor" className="ql-pill-cta">
+                Open Editor
+              </Link>
+            </div>
+          ) : (
           <div className="ql-projects-grid">
-            {showSample && (
-              <article className="ql-project-card">
-                <button
-                  type="button"
-                  className="ql-project-thumb"
-                  onClick={() => {
-                    setPendingIntent({ kind: 'project', projectId: 'sample' })
-                    router.push('/editor?project=sample')
-                  }}
-                >
-                  <img src="/lunar.jpg" alt="Lunar Orbit sample clip" loading="lazy" />
-                  <span className="ql-project-duration">0:30</span>
-                </button>
-                <div className="ql-project-row">
-                  <span className="ql-project-title">Lunar Orbit (Sample)</span>
-                </div>
-              </article>
-            )}
-
             {filteredProjects.map((project) => {
               const id = project.asset.id
               const title = basename(project.asset.name)
@@ -394,6 +385,7 @@ export function ProjectsView() {
               )
             })}
           </div>
+          )
         ) : filteredJobs.length === 0 ? (
           <div className="ql-empty-state">
             <p>No local exports yet. Export any clip in Qlipix to see it here.</p>

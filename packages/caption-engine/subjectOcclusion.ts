@@ -28,7 +28,6 @@ export const MEDIAPIPE_WASM_ROOT = '/runtime/mediapipe'
 
 const MASK_CACHE_QUANT_HZ = 30
 const MASK_CACHE_MAX_ENTRIES = 32
-const MASK_FEATHER_PX = 1.25
 const SEGMENT_MAX_DIM = 384
 const TEMPORAL_MAX_DT_SEC = 0.16
 const TEMPORAL_BLEND_CUR = 0.72
@@ -523,7 +522,6 @@ export class SubjectSegmenterEngine {
     videoSource: VideoInputSource,
     maskCanvas: PooledCanvas,
     placement: { x: number; y: number; dw: number; dh: number },
-    _featherPx = MASK_FEATHER_PX,
   ) {
     const w = targetCtx.canvas.width
     const h = targetCtx.canvas.height
@@ -835,7 +833,7 @@ export function renderOccludedCaptionFrame(params: OccludedFrameParams): DepthCa
       ? precomputedMask
       : segmenter.segmentFrameSync(videoSource, cacheNamespace, timeSec)
   if (mask) {
-    segmenter.compositeForegroundSubject(ctx, videoSource, mask, placement, MASK_FEATHER_PX)
+    segmenter.compositeForegroundSubject(ctx, videoSource, mask, placement)
   }
 
   return evalState

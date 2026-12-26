@@ -71,9 +71,6 @@ export default async function ToolRoutePage({
               <Link href={`/editor?tool=${tool.slug}`} className="ql-pill-cta lg">
                 Open in Qlipix Editor
               </Link>
-              <Link href={`/editor?tool=${tool.slug}&project=sample`} className="ql-pill-ghost" style={{ height: 44, padding: '0 20px' }}>
-                Try sample clip
-              </Link>
             </div>
           </header>
         </div>

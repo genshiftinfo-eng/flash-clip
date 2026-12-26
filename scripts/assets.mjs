@@ -1,5 +1,4 @@
 import { build } from 'esbuild'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, copyFileSync, existsSync, globSync } from 'node:fs'
 const out = 'apps/studio/public/runtime/'
 mkdirSync(out, { recursive: true })
@@ -8,34 +7,6 @@ const editorBgDst = 'apps/studio/public/assets/editor-bg-2k.jpg'
 if (existsSync(editorBgSrc)) {
   mkdirSync('apps/studio/public/assets', { recursive: true })
   copyFileSync(editorBgSrc, editorBgDst)
-}
-const sampleVideo = 'apps/studio/public/lunar-orbit.mp4'
-const fallbackVideo = 'apps/studio/public/examples/Orbit-720p.mp4'
-if (!existsSync(sampleVideo) && existsSync(fallbackVideo)) {
-  try {
-    execFileSync(
-      'ffmpeg',
-      [
-        '-loglevel',
-        'error',
-        '-y',
-        '-stream_loop',
-        '3',
-        '-i',
-        fallbackVideo,
-        '-t',
-        '30',
-        '-c',
-        'copy',
-        '-movflags',
-        '+faststart',
-        sampleVideo,
-      ],
-      { stdio: 'ignore' },
-    )
-  } catch {
-    copyFileSync(fallbackVideo, sampleVideo)
-  }
 }
 for (const script of ['Bengali', 'Devanagari']) {
   const name = script.toLowerCase()

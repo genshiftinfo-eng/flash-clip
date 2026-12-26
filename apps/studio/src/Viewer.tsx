@@ -1112,8 +1112,8 @@ export function Viewer({
                     style={{ opacity: loaded && !alphaPreview ? 1 : 0 }}
                   />
                 )}
-                {!loaded && !alphaPreview && (
-                  <img className="poster" src={asset.id === 'sample' ? '/lunar.jpg' : info.thumbs[0]} alt="" />
+                {!loaded && !alphaPreview && info.thumbs[0] && (
+                  <img className="poster" src={info.thumbs[0]} alt="" />
                 )}
               </div>
               {overlaySpec && (

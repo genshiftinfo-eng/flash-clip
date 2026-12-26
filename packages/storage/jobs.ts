@@ -71,7 +71,6 @@ export async function deleteExport(job: Job) {
 }
 export async function exportJobs(
   request: { project: Project; settings: ExportSettings } | { job: Job },
-  sample: Project | null,
   signal: AbortSignal,
   progress: Progress,
   prepareMixdown?: (file: Blob, config: Render, progress: Progress) => Promise<Blob | undefined>,
@@ -139,15 +138,12 @@ export async function exportJobs(
       try {
         signal.throwIfAborted()
         await db.put('jobs', { ...j, status: 'Started' }, j.id)
-        const project = source === 'sample' ? sample : await db.get('projects', source)
+        const project = await db.get('projects', source)
         if (!project)
           throw Error('The original project was removed. Reimport your video to create a new export.')
         if (!file) {
-          if (source === 'sample') {
-            const response = await fetch('/lunar-orbit.mp4', { signal })
-            if (!response.ok) throw Error('Sample unavailable.')
-            file = await response.blob()
-          } else file = await read(source)
+          file = await read(source)
+          if (!file) throw Error('The original source file is missing from local storage.')
         }
         const config = {
           ...plan,
